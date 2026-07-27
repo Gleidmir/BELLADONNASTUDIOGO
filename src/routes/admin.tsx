@@ -692,15 +692,24 @@ function AdminDashboard() {
   }
 
   if (subCheck?.status === "expired") {
+    const planType = !subCheck?.plan || (subCheck.plan as string) === "gratuito" ? "gratuito" :
+      subCheck.plan === "mensal" ? "mensal" :
+      subCheck.plan === "trimestral" ? "trimestral" :
+      subCheck.plan === "semestral" ? "semestral" :
+      subCheck.plan === "anual" ? "anual" :
+      subCheck.plan;
+
     return (
       <div className="min-h-screen bg-zinc-950 text-white antialiased flex flex-col justify-between relative">
         {/* Top Header */}
         <header className="border-b border-zinc-900 bg-zinc-950 sticky top-0 z-40 pt-[calc(28px+env(safe-area-inset-top,0px))] sm:pt-4 pb-3">
           <div className="mx-auto max-w-7xl flex items-center justify-between px-4 sm:px-6">
-            <BarberGoLogo className="w-10 h-10 shrink-0 animate-pulse" />
-            <div className="min-w-0">
-              <span className="text-base font-extrabold tracking-tight block truncate">BellaDonna Studio <span className="text-amber-500">GO</span></span>
-              <span className="text-[10px] text-zinc-500 font-semibold uppercase tracking-wider block truncate">Conta Inativa</span>
+            <div className="flex items-center gap-3 min-w-0">
+              <BarberGoLogo className="w-10 h-10 shrink-0 animate-pulse" />
+              <div className="min-w-0">
+                <span className="text-base font-extrabold tracking-tight block truncate">BellaDonna Studio <span className="text-amber-500">GO</span></span>
+                <span className="text-[10px] text-zinc-500 font-semibold uppercase tracking-wider block truncate">Conta Inativa</span>
+              </div>
             </div>
             <div className="flex items-center gap-2 sm:gap-4 shrink-0">
               <button
@@ -720,38 +729,31 @@ function AdminDashboard() {
             <div className="inline-flex items-center justify-center h-16 w-16 rounded-2xl bg-amber-500/10 text-amber-500 border border-amber-500/20 mb-4 animate-bounce">
               <Lock className="h-8 w-8" />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white animate-fade-in">
-              Acesso Inativo
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white animate-fade-in font-black uppercase">
+              Plano Encerrado
             </h1>
-            <p className="text-zinc-400 text-sm mt-2">
-              Sua conta está inativa. Se você acabou de realizar o cadastro, solicite a liberação dos seus 30 dias de teste grátis com o administrador. Caso o seu período tenha acabado, você pode assinar um plano abaixo para reativar seu acesso.
+            <p className="text-zinc-300 text-sm mt-3 leading-relaxed max-w-md mx-auto font-medium">
+              Seu plano <span className="font-extrabold text-amber-500 uppercase">{planType}</span> encerrou, entre em contato com o ADM do aplicativo e regularise um novo plano.
             </p>
-          </div>
-
-          {/* Card de solicitação de liberação do Trial de 30 dias */}
-          <div className="bg-zinc-900/60 ring-1 ring-zinc-800 rounded-3xl p-6 mb-8 text-center max-w-2xl mx-auto space-y-4">
-            <h3 className="text-sm font-extrabold text-amber-500 uppercase tracking-widest">
-              Solicitar Teste Grátis
-            </h3>
-            <p className="text-xs text-zinc-300">
-              Se você acabou de criar a sua conta, clique no botão abaixo para solicitar ao administrador a liberação do seu <strong>período de testes de 30 dias gratuitamente</strong>!
-            </p>
-            <a
-              href={`https://wa.me/5562993299120?text=${encodeURIComponent(
-                `Olá Gleidmir! Acabei de cadastrar meu salão no BellaDonna Studio GO com o e-mail: ${session?.email || session?.email || "default"}. Gostaria de solicitar a ativação dos meus 30 dias de teste grátis!`
-              )}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-3 text-xs font-bold transition-all shadow-lg shadow-emerald-600/10 cursor-pointer active:scale-95"
-            >
-              <WhatsAppIcon className="h-4 w-4 fill-current shrink-0" /> Solicitar Ativação de 30 Dias Grátis
-            </a>
+            <div className="mt-6">
+              <a
+                href={`https://wa.me/5562993299120?text=${encodeURIComponent(
+                  `Olá Gleidmir! Meu plano *${planType?.toUpperCase()}* no BellaDonna Studio GO encerrou e gostaria de regularizar meu acesso.`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-8 py-3.5 text-xs font-black transition-all shadow-lg shadow-emerald-600/15 cursor-pointer active:scale-95 uppercase tracking-wider"
+              >
+                <WhatsAppIcon className="h-4 w-4 fill-current shrink-0" /> Falar com o ADM (62) 99329-9120
+              </a>
+            </div>
           </div>
 
           <SubscriptionSection
             selectedPlan={selectedPlan}
             setSelectedPlan={setSelectedPlan}
             handleCopyPixKey={handleCopyPixKey}
+            shopName={shopName}
           />
         </main>
 
@@ -1951,6 +1953,7 @@ function AdminDashboard() {
               selectedPlan={selectedPlan}
               setSelectedPlan={setSelectedPlan}
               handleCopyPixKey={handleCopyPixKey}
+              shopName={shopName}
             />
           </div>
         </div>
@@ -1963,11 +1966,13 @@ function AdminDashboard() {
 function SubscriptionSection({
   selectedPlan,
   setSelectedPlan,
-  handleCopyPixKey
+  handleCopyPixKey,
+  shopName
 }: {
   selectedPlan: "mensal" | "trimestral" | "semestral" | "anual";
   setSelectedPlan: (plan: "mensal" | "trimestral" | "semestral" | "anual") => void;
   handleCopyPixKey: () => void;
+  shopName: string;
 }) {
   const plans = [
     { id: "mensal" as const, name: "Mensal", price: "R$ 29,90", rawPrice: 29.90, desc: "Acesso por 30 dias", detail: "R$ 29,90 / mês" },
@@ -2032,23 +2037,11 @@ function SubscriptionSection({
           Pagamento do Plano {currentPlan.name}
         </h3>
 
-        <div className="flex flex-col md:flex-row gap-6 items-center">
-          {/* QR Code Container */}
-          <div className="flex flex-col items-center bg-white p-4 rounded-2xl shrink-0 border border-zinc-800 max-w-[200px]">
-            <img
-              src="/pix_qr.jpg"
-              alt="QR Code Pix"
-              className="w-40 h-40 object-contain rounded-lg"
-            />
-            <span className="text-[10px] text-zinc-500 font-bold mt-2 uppercase tracking-wide">
-              Neon Pagamentos
-            </span>
-          </div>
-
+        <div className="flex flex-col gap-6">
           {/* Key and Info Container */}
-          <div className="flex-1 w-full space-y-4">
+          <div className="w-full space-y-4">
             <p className="text-xs text-zinc-400">
-              Escaneie o QR Code ao lado com seu aplicativo do banco ou use a chave Pix celular abaixo:
+              Realize o pagamento utilizando a chave Pix celular abaixo:
             </p>
 
             <div className="space-y-3">

@@ -137,7 +137,7 @@ function ClientDashboard() {
   };
   const tenant = getTenantParam();
 
-  if (!profileLoaded || (!session && tenant)) {
+  if (!profileLoaded || !session) {
     return (
       <div className="min-h-screen bg-zinc-950 flex items-center justify-center text-white">
         <LoaderComponent />
@@ -207,8 +207,10 @@ function ClientDashboard() {
             </div>
             <div className="flex items-center gap-2.5">
               <span className="text-xs text-zinc-400 font-medium flex flex-col items-end">
-                <span>Olá, <span className="text-pink-400 font-black">{session.name}</span></span>
-                <span className="text-[9px] text-pink-300/80 font-mono tracking-tight mt-0.5">{session.phone}</span>
+                <span>Olá, <span className="text-pink-400 font-black">{session?.name || "Cliente"}</span></span>
+                {session?.phone && (
+                  <span className="text-[9px] text-pink-300/80 font-mono tracking-tight mt-0.5">{session.phone}</span>
+                )}
               </span>
               <button
                 onClick={handleLogout}
@@ -275,8 +277,10 @@ function ClientDashboard() {
           </div>
           <div className="flex items-center gap-2.5">
             <span className="text-xs text-zinc-400 font-medium flex flex-col items-end">
-              <span>Olá, <span className="text-pink-400 font-black">{session.name}</span></span>
-              <span className="text-[9px] text-pink-300/80 font-mono tracking-tight mt-0.5">{session.phone}</span>
+              <span>Olá, <span className="text-pink-400 font-black">{session?.name || "Cliente"}</span></span>
+              {session?.phone && (
+                <span className="text-[9px] text-pink-300/80 font-mono tracking-tight mt-0.5">{session.phone}</span>
+              )}
             </span>
             <button
               onClick={handleLogout}
@@ -319,14 +323,14 @@ function ClientDashboard() {
       <main className="flex-1 mx-auto w-full max-w-lg px-4 py-4">
         {activeTab === "book" ? (
           <BookingFlow
-            clientPhone={session.phone}
-            clientName={session.name}
+            clientPhone={session?.phone || ""}
+            clientName={session?.name || ""}
             shopProfile={shopProfile}
             onSessionUpdate={setSession}
             onLogout={handleLogout}
           />
         ) : (
-          <MyAppointments clientPhone={session.phone} shopProfile={shopProfile} />
+          <MyAppointments clientPhone={session?.phone || ""} shopProfile={shopProfile} />
         )}
       </main>
 
