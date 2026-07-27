@@ -1148,9 +1148,15 @@ export const activateSubscription = async (code: string): Promise<boolean> => {
   const now = new Date();
   let baseDate = now;
 
-  // Se estiver no período de testes (trial) e restar tempo, soma ao tempo restante do trial.
-  // Caso contrário, calcula a partir de "agora", substituindo qualquer plano pago anterior (conforme preferência do usuário).
-  if (config.registeredAt) {
+  // Se for assinatura ativa que ainda não venceu, soma a ela
+  if (config.subscriptionStatus === "active" && config.subscriptionExpiresAt) {
+    const currentExpiry = new Date(config.subscriptionExpiresAt);
+    if (currentExpiry > now) {
+      baseDate = currentExpiry;
+    }
+  } 
+  // Se estiver no período de testes (trial) e restar tempo, soma ao tempo restante do trial
+  else if (config.subscriptionStatus === "trial" && config.registeredAt) {
     const regDate = new Date(config.registeredAt);
     const trialEndDate = new Date(regDate.getTime() + 30 * 24 * 60 * 60 * 1000);
     if (trialEndDate > now) {
