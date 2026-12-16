@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { BarberGoLogo } from "../components/ui/logo";
+import { InstallAppButton } from "../components/InstallAppButton";
 import {
   Scissors,
   DollarSign,
@@ -27,6 +28,7 @@ import {
   KeyRound,
   RefreshCw,
   Store,
+  Upload,
 } from "lucide-react";
 import {
   AreaChart,
@@ -69,6 +71,7 @@ import {
   getTenantConfig,
   getBarberShopProfile,
   updateBarberShopProfile,
+  uploadLogoToSupabase,
   type BarberShopProfile,
   type SubscriptionCheck,
   DEFAULT_WORK_HOURS,
@@ -1846,18 +1849,100 @@ function AdminDashboard() {
                     </div>
 
                     <div>
-                      <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">Link do Logotipo / Imagem (URL)</label>
-                      <input
-                        type="url"
-                        value={shopLogoUrl}
-                        onChange={(e) => setShopLogoUrl(e.target.value)}
-                        placeholder="Ex: https://link-da-imagem.com/logo.png"
-                        className="w-full rounded-xl bg-zinc-950/90 px-4 py-3.5 text-sm text-pink-300 placeholder:text-zinc-650 ring-2 ring-pink-500/50 shadow-[0_0_10px_rgba(244,114,182,0.25)] focus:ring-pink-400 focus:outline-none transition-all mt-1.5"
-                      />
-                      <p className="text-[10px] text-zinc-350 mt-1.5 leading-relaxed">
-                        Copie e cole o endereço/link de uma foto pública (do Instagram, Facebook, Imgur, Postimages, etc.). Se não colocar nenhuma imagem, será usada a logo temática padrão de Goiás.
-                      </p>
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">Foto / Logotipo do Salão</label>
+                      <div className="space-y-2 mt-1.5">
+                        <div className="flex items-center gap-2">
+                          <label className="flex-1 rounded-xl bg-zinc-950 border-2 border-dashed border-pink-500/30 px-4 py-3 text-center cursor-pointer hover:border-pink-500 hover:bg-zinc-900/50 transition-all">
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="sr-only"
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                if (!file.type.startsWith("image/")) {
+                                  toast.error("Por favor, selecione uma imagem válida.");
+                                  return;
+                                }
+                                if (file.size > 5 * 1024 * 1024) {
+                                  toast.error("A imagem deve ter no máximo 5MB.");
+                                  return;
+                                }
+                                const toastId = toast.loading("Processando e enviando imagem...");
+                                try {
+                                  // Redimensiona e comprime a imagem antes do upload (máx 400x400, 80% qualidade)
+                                  const optimizedBlob = await new Promise<Blob>((resolve, reject) => {
+                                    const img = new Image();
+                                    img.onload = () => {
+                                      const canvas = document.createElement("canvas");
+                                      const maxSize = 400;
+                                      let { width, height } = img;
+                                      if (width > height) {
+                                        if (width > maxSize) {
+                                          height = (height * maxSize) / width;
+                                          width = maxSize;
+                                        }
+                                      } else {
+                                        if (height > maxSize) {
+                                          width = (width * maxSize) / height;
+                                          height = maxSize;
+                                        }
+                                      }
+                                      canvas.width = width;
+                                      canvas.height = height;
+                                      const ctx = canvas.getContext("2d");
+                                      if (!ctx) return reject(new Error("Canvas context failed"));
+                                      ctx.drawImage(img, 0, 0, width, height);
+                                      canvas.toBlob(
+                                        (blob) => blob ? resolve(blob) : reject(new Error("Compression failed")),
+                                        "image/webp",
+                                        0.8
+                                      );
+                                    };
+                                    img.onerror = () => reject(new Error("Image load failed"));
+                                    img.src = URL.createObjectURL(file);
+                                  });
+
+                                  const localUser = getCurrentUser();
+                                  const tenantEmail = isSupabaseConfigured
+                                    ? (await supabase.auth.getSession()).data.session?.user?.email || "default"
+                                    : localUser?.email || "default";
+                                  const publicUrl = await uploadLogoToSupabase(URL.createObjectURL(optimizedBlob), tenantEmail);
+                                  if (publicUrl) {
+                                    setShopLogoUrl(publicUrl);
+                                    // Salva direto no banco ao enviar: o cliente já vê a foto
+                                    // nova sem depender de clicar em "Salvar" depois.
+                                    if (shopName.trim()) {
+                                      await updateBarberShopProfile({
+                                        tenantId: tenantEmail,
+                                        name: shopName,
+                                        logoUrl: publicUrl,
+                                      });
+                                    }
+                                    toast.success("Imagem enviada e salva com sucesso!", { id: toastId });
+                                  } else {
+                                    toast.error("Falha no upload. Tente novamente.", { id: toastId });
+                                  }
+                                } catch (err) {
+                                  console.error(err);
+                                  toast.error("Erro ao processar/enviar imagem.", { id: toastId });
+                                } finally {
+                                  toast.dismiss(toastId);
+                                }
+                              }}
+                            />
+                            <div className="flex flex-col items-center gap-1">
+                              <Upload className="h-5 w-5 text-pink-400" />
+                              <span className="text-xs font-bold text-pink-400">Clique ou arraste para enviar</span>
+                              <span className="text-[9px] text-zinc-500">Auto-redimensiona para 400px (WebP 80%)</span>
+                            </div>
+                          </label>
+                        </div>
+                        <p className="text-[10px] text-zinc-350 mt-1 leading-relaxed font-semibold">
+                          Ao enviar, a foto é salva automaticamente e usada no topo do app e na prévia do WhatsApp quando o link de agendamento for enviado!
+                        </p>
                     </div>
+                  </div>
 
                     <button
                       type="submit"

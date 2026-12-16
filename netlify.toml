@@ -1,3 +1,11 @@
 [build]
   command = "bun run build"
   publish = "dist"
+
+[[edge_functions]]
+  function = "og-meta"
+  path = "/client*"
+
+[[edge_functions]]
+  function = "clinic-manifest"
+  path = "/manifest.webmanifest"

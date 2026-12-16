@@ -1558,3 +1558,55 @@ export const deleteBarberShop = async (tenantId: string): Promise<boolean> => {
   return false;
 };
 
+// Upload de logo direto para o Supabase Storage (bucket clinic-logos).
+// Nome FIXO por clínica: cada novo upload sobrescreve o anterior (upsert), então
+// o storage nunca acumula cópias — 1 objeto por clínica. A versão ?v= na URL
+// força WhatsApp/navegador a buscar a foto nova em vez da em cache.
+export const uploadLogoToSupabase = async (dataUrl: string, tenantId: string): Promise<string | null> => {
+  if (!isSupabaseConfigured) return null;
+  try {
+    const res = await fetch(dataUrl);
+    const blob = await res.blob();
+    const isPng = blob.type === "image/png";
+    const fileExt = isPng ? "png" : "webp";
+    const fileName = `logo_${tenantId.replace(/[^a-zA-Z0-9]/g, "_")}.${fileExt}`;
+    const filePath = `logos/${fileName}`;
+
+    const { error } = await supabase.storage
+      .from("clinic-logos")
+      .upload(filePath, blob, {
+        contentType: isPng ? "image/png" : "image/webp",
+        upsert: true,
+      });
+
+    if (error) {
+      console.warn("Upload no Supabase Storage falhou ou bucket 'clinic-logos' não existe:", error);
+      return null;
+    }
+
+    const { data: publicUrlData } = supabase.storage
+      .from("clinic-logos")
+      .getPublicUrl(filePath);
+
+    if (!publicUrlData?.publicUrl) return null;
+    return `${publicUrlData.publicUrl}?v=${Date.now()}`;
+  } catch (e) {
+    console.error("Erro ao subir imagem no Supabase Storage:", e);
+    return null;
+  }
+};
+
+// Ícone do iOS (apple-touch-icon exige PNG): se o logo for do Supabase Storage
+// (upload novo do admin, WebP), converte para PNG via weserv; caso contrário
+// retorna null (o chamador decide o fallback). Nunca retorna o espelho antigo,
+// senão o ícone instalado mostraria a foto anterior à troca.
+export const getClinicPngMirror = async (profile: BarberShopProfile | null): Promise<string | null> => {
+  if (!profile?.logoUrl?.includes(".supabase.co/storage")) return null;
+  try {
+    const u = new URL(profile.logoUrl);
+    return `https://images.weserv.nl/?url=ssl:${u.host}${u.pathname}&w=512&output=png`;
+  } catch (e) {
+    return null;
+  }
+};
+

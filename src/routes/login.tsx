@@ -2,30 +2,86 @@ import { useState, useEffect } from "react";
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { ShieldAlert, ArrowLeft, Loader2, Phone, User, Mail, Lock } from "lucide-react";
 import { BarberGoLogo } from "../components/ui/logo";
+import { InstallAppButton } from "../components/InstallAppButton";
 import { toast } from "sonner";
-import { getCurrentUser, setCurrentUser, addClient, logout, getBarberShopProfile } from "../lib/db";
+import { getCurrentUser, setCurrentUser, addClient, logout, getBarberShopProfile, getClinicPngMirror } from "../lib/db";
 import { supabase, isSupabaseConfigured } from "../lib/supabase";
 
+const DEFAULT_OG_IMAGE = "https://belladonnastudiogo.netlify.app/og_image.png?v=6";
+
 export const Route = createFileRoute("/login")({
-  head: () => ({
-    meta: [
-      { title: "Entrar - BellaDonna Studio GO" },
-      { name: "description", content: "Acesse sua conta para agendar horários ou gerenciar atendimentos no salão." },
-      { name: "robots", content: "index, follow" },
-    ],
-    links: [
-      { rel: "canonical", href: "https://belladonnastudiogo.netlify.app/login" }
-    ]
-  }),
+  loader: async (ctx) => {
+    const loc = (ctx as any)?.location;
+    const search = (loc?.search ?? {}) as Record<string, unknown>;
+    const tenant = (search.t as string) || (search.barberia as string) || "";
+    if (tenant) {
+      const profile = await getBarberShopProfile(tenant);
+      const pngIcon = profile?.logoUrl ? await getClinicPngMirror(profile) : null;
+      return { profile, pngIcon, tenant };
+    }
+    return { profile: null, pngIcon: null, tenant: "" };
+  },
+  head: ({ loaderData }) => {
+    const profile = loaderData?.profile ?? null;
+    const tenant = loaderData?.tenant ?? "";
+    const shopName = profile?.name || "BellaDonna Studio GO";
+    const title = `${shopName} — Agendamento Online`;
+    const description = `Agende seu horário no salão ${shopName} online de forma rápida e prática!`;
+    const logoUrl = profile?.logoUrl?.trim() || "";
+    const tenantPrefix = profile?.tenantId ? profile.tenantId.split("@")[0].toLowerCase().replace(/[^a-z0-9_-]/g, "") : "";
+    const isStorageLogo = logoUrl.includes(".supabase.co/storage");
+    const mirrorUrl = tenantPrefix && logoUrl && !logoUrl.includes("/clinics/") && !isStorageLogo ? `/clinics/${tenantPrefix}.webp` : null;
+    const finalImage = mirrorUrl ? `https://belladonnastudiogo.netlify.app${mirrorUrl}` : (logoUrl || DEFAULT_OG_IMAGE);
+    const imageType = finalImage.toLowerCase().split("?")[0].endsWith(".webp") ? "image/webp" : finalImage.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg";
+    const pngIcon = (loaderData as any)?.pngIcon as string | null | undefined;
+    const appleTouchIcon =
+      pngIcon ||
+      (tenantPrefix ? `https://belladonnastudiogo.netlify.app/clinics/${tenantPrefix}.png` : null) ||
+      (logoUrl && /\.(png|jpe?g)(\?.*)?$/i.test(logoUrl.split("?")[0]) ? logoUrl : null);
+
+    return {
+      meta: [
+        { title },
+        { name: "description", content: description },
+        { property: "og:title", content: title },
+        { property: "og:description", content: description },
+        { property: "og:image", content: finalImage },
+        { property: "og:image:secure_url", content: finalImage },
+        { property: "og:image:type", content: imageType },
+        { property: "og:image:width", content: mirrorUrl ? "512" : "1200" },
+        { property: "og:image:height", content: mirrorUrl ? "512" : "630" },
+        { property: "og:type", content: "website" },
+        { name: "twitter:card", content: "summary_large_image" },
+        { name: "twitter:title", content: title },
+        { name: "twitter:description", content: description },
+        { name: "twitter:image", content: finalImage },
+        { name: "twitter:image:alt", content: title },
+        { name: "robots", content: "index, follow" },
+      ],
+      links: [
+        { rel: "canonical", href: "https://belladonnastudiogo.netlify.app/login" },
+        {
+          rel: "manifest",
+          href: profile ? `/manifest.webmanifest?t=${encodeURIComponent(profile.tenantId)}` : "/manifest.json",
+        },
+        ...(logoUrl ? [
+          { rel: "preload", as: "image", href: mirrorUrl || logoUrl, fetchPriority: "high" },
+          { rel: "icon", href: logoUrl },
+        ] : []),
+        ...(appleTouchIcon ? [{ rel: "apple-touch-icon", href: appleTouchIcon }] : []),
+      ],
+    };
+  },
   component: LoginPage,
 });
 
 function LoginPage() {
   const navigate = useNavigate();
+  const loaderData = Route.useLoaderData() as { profile: any; pngIcon: string | null; tenant: string } | undefined;
   const [activeTab, setActiveTab] = useState<"client" | "admin">("client");
   const [loading, setLoading] = useState(false);
   const [isClientOnly, setIsClientOnly] = useState(false);
-  const [shopProfile, setShopProfile] = useState<any>(null);
+  const [shopProfile, setShopProfile] = useState<any>(loaderData?.profile || null);
   const [isAdminOverride, setIsAdminOverride] = useState(false);
 
   // Client form state
@@ -38,26 +94,30 @@ function LoginPage() {
 
   // Check if already logged in
   useEffect(() => {
+    const loaderProfile = loaderData?.profile || null;
+    const loaderTenant = loaderData?.tenant || "";
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const isOverride = params.get("admin") === "true" || params.get("role") === "admin";
       setIsAdminOverride(isOverride);
-      
+
       if (isOverride) {
         setIsClientOnly(false);
         setActiveTab("admin");
         window.localStorage.removeItem("mbg_client_tenant");
       } else {
-        const tenant = params.get("t") || params.get("barberia");
+        const tenant = params.get("t") || params.get("barberia") || loaderTenant;
         if (tenant) {
           window.localStorage.setItem("mbg_client_tenant", tenant);
           setIsClientOnly(true);
           setActiveTab("client");
-          getBarberShopProfile(tenant).then(setShopProfile);
+          if (!loaderProfile) {
+            getBarberShopProfile(tenant).then(setShopProfile);
+          }
         } else {
           setIsClientOnly(false);
           const storedTenant = window.localStorage.getItem("mbg_client_tenant");
-          if (storedTenant) {
+          if (storedTenant && !loaderProfile) {
             getBarberShopProfile(storedTenant).then(setShopProfile);
           }
         }
@@ -190,7 +250,8 @@ function LoginPage() {
   return (
     <div className="min-h-screen bg-zinc-950 text-white flex flex-col justify-between antialiased">
       {/* Header / Nav */}
-      <header className="px-6 py-4 flex items-center min-h-[52px]">
+      <header className="px-6 py-4 flex items-center justify-end min-h-[52px]">
+        {shopProfile && activeTab !== "admin" && <InstallAppButton clinicName={shopProfile.name} />}
       </header>
 
       {/* Main card */}

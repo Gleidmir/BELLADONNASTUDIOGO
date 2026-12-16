@@ -89,8 +89,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "twitter:site", content: "@belladonnastudiogo" },
       { name: "twitter:title", content: "BellaDonna Studio GO" },
       { name: "twitter:description", content: "BellaDonna Studio GO — Seu momento de beleza, do seu jeito. Agendamento online prático para pedicure, manicure, corte, sobrancelhas e muito mais." },
-      { property: "og:image", content: "https://belladonnastudiogo.netlify.app/og_image.png?v=6" },
-      { name: "twitter:image", content: "https://belladonnastudiogo.netlify.app/og_image.png?v=6" },
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
@@ -103,19 +101,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       {
         rel: "stylesheet",
         href: appCss,
-      },
-      {
-        rel: "manifest",
-        href: "/manifest.json",
-      },
-      {
-        rel: "icon",
-        type: "image/png",
-        href: "/og_image.png?v=6",
-      },
-      {
-        rel: "apple-touch-icon",
-        href: "https://belladonnastudiogo.netlify.app/og_image.png?v=6",
       },
       {
         rel: "canonical",
@@ -181,6 +166,17 @@ function RootComponent() {
       }
     }
     initDB();
+
+    // Registra o Service Worker apenas nas rotas do cliente (/client),
+    // e apenas em produção — nunca cacheia /admin nem /login.
+    if (
+      typeof window !== "undefined" &&
+      "serviceWorker" in navigator &&
+      window.location.pathname.startsWith("/client") &&
+      import.meta.env.PROD
+    ) {
+      navigator.serviceWorker.register("/sw.js").catch((e) => console.error("SW register failed:", e));
+    }
   }, []);
 
   return (

@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { BarberGoLogo } from "../components/ui/logo";
+import { InstallAppButton } from "../components/InstallAppButton";
 import { toast } from "sonner";
 import {
   getCurrentUser,
@@ -33,6 +34,7 @@ import {
   DEFAULT_ADMIN_PHONE,
   resetLocalDB,
   getBarberShopProfile,
+  getClinicPngMirror,
   type BarberShopProfile,
   checkSubscriptionStatus,
   type SubscriptionCheck,
@@ -47,18 +49,81 @@ function WhatsAppIcon({ className }: { className?: string }) {
 }
 
 export const Route = createFileRoute("/client")({
-  head: () => ({
-    meta: [
-      { title: "Painel do Cliente - BellaDonna Studio GO" },
-      { name: "robots", content: "noindex, nofollow" },
-    ],
-  }),
+  loader: async (ctx) => {
+    // LoaderFnContext não tem `search` — os params vêm em `location.search`.
+    const loc = (ctx as any)?.location;
+    const search = (loc?.search ?? {}) as Record<string, unknown>;
+    const tenant = (search.t as string) || (search.barberia as string) || "";
+    if (tenant) {
+      const profile = await getBarberShopProfile(tenant);
+      const pngIcon = profile?.logoUrl ? await getClinicPngMirror(profile) : null;
+      return { profile, pngIcon, tenant };
+    }
+    return { profile: null, pngIcon: null, tenant: "" };
+  },
+  head: ({ loaderData }) => {
+    const profile = loaderData?.profile ?? null;
+    const tenant = loaderData?.tenant ?? "";
+    const shopName = profile?.name || "BellaDonna Studio GO";
+    const title = `${shopName} — Agendamento Online`;
+    const description = `Agende seu horário no salão ${shopName} online de forma rápida e prática!`;
+    const logoUrl = profile?.logoUrl?.trim() || "";
+    const tenantPrefix = profile?.tenantId ? profile.tenantId.split("@")[0].toLowerCase().replace(/[^a-z0-9_-]/g, "") : "";
+    const isStorageLogo = logoUrl.includes(".supabase.co/storage");
+    // Logo do Storage (upload novo) já é otimizado — usa direto; logo externo pesado
+    // prefere o espelho /clinics/<prefixo>.webp (~44KB).
+    const mirrorUrl = tenantPrefix && logoUrl && !logoUrl.includes("/clinics/") && !isStorageLogo ? `/clinics/${tenantPrefix}.webp` : null;
+    // og:image precisa ser URL ABSOLUTA (WhatsApp/Facebook não resolvem relativo)
+    const finalImage = mirrorUrl ? `https://belladonnastudiogo.netlify.app${mirrorUrl}` : (logoUrl || "https://belladonnastudiogo.netlify.app/og_image.png?v=6");
+    const imageType = finalImage.toLowerCase().split("?")[0].endsWith(".webp") ? "image/webp" : finalImage.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg";
+    // iOS apple-touch-icon (PNG obrigatório): logo Storage convertido via weserv > espelho PNG > logo PNG/JPG direto.
+    const pngIcon = (loaderData as any)?.pngIcon as string | null | undefined;
+    const appleTouchIcon =
+      pngIcon ||
+      (tenantPrefix ? `https://belladonnastudiogo.netlify.app/clinics/${tenantPrefix}.png` : null) ||
+      (logoUrl && /\.(png|jpe?g)(\?.*)?$/i.test(logoUrl.split("?")[0]) ? logoUrl : null);
+
+    return {
+      meta: [
+        { title },
+        { name: "description", content: description },
+        { property: "og:title", content: title },
+        { property: "og:description", content: description },
+        { property: "og:image", content: finalImage },
+        { property: "og:image:secure_url", content: finalImage },
+        { property: "og:image:type", content: imageType },
+        { property: "og:image:width", content: mirrorUrl ? "512" : "1200" },
+        { property: "og:image:height", content: mirrorUrl ? "512" : "630" },
+        { property: "og:type", content: "website" },
+        { name: "twitter:card", content: "summary_large_image" },
+        { name: "twitter:title", content: title },
+        { name: "twitter:description", content: description },
+        { name: "twitter:image", content: finalImage },
+        { name: "twitter:image:alt", content: title },
+        { name: "robots", content: "noindex, nofollow" },
+      ],
+      links: [
+        { rel: "canonical", href: "https://belladonnastudiogo.netlify.app/client" },
+        {
+          rel: "manifest",
+          href: profile ? `/manifest.webmanifest?t=${encodeURIComponent(profile.tenantId)}` : "/manifest.json",
+        },
+        ...(logoUrl ? [
+          { rel: "preload", as: "image", href: mirrorUrl || logoUrl, fetchPriority: "high" },
+          { rel: "icon", href: logoUrl },
+        ] : []),
+        ...(appleTouchIcon ? [{ rel: "apple-touch-icon", href: appleTouchIcon }] : []),
+      ],
+    };
+  },
   component: ClientDashboard,
 });
 
 function ClientDashboard() {
   const navigate = useNavigate();
-  
+  const loaderData = Route.useLoaderData() as { profile: BarberShopProfile | null; pngIcon: string | null; tenant: string } | undefined;
+  const initialProfile = loaderData?.profile || null;
+
   const handleClearSessionAndGoHome = () => {
     if (typeof window !== "undefined") {
       window.localStorage.removeItem("mbg_client_tenant");
@@ -69,9 +134,10 @@ function ClientDashboard() {
 
   const [session, setSession] = useState<any>(null);
   const [activeTab, setActiveTab] = useState<"book" | "my-appointments">("book");
-  const [shopProfile, setShopProfile] = useState<BarberShopProfile | null>(null);
+  // Foto da clínica instantânea: usa o perfil do loader (SSR) já no primeiro render.
+  const [shopProfile, setShopProfile] = useState<BarberShopProfile | null>(initialProfile);
   const [subCheck, setSubCheck] = useState<SubscriptionCheck | null>(null);
-  const [profileLoaded, setProfileLoaded] = useState(false);
+  const [profileLoaded, setProfileLoaded] = useState(!!initialProfile);
 
   // Load session
   useEffect(() => {
@@ -85,7 +151,13 @@ function ClientDashboard() {
         tenant = window.localStorage.getItem("mbg_client_tenant") || "";
       }
     }
-    if (tenant) {
+    // Se o perfil já veio do loader (SSR), não busca de novo; só ajusta sessão/subscription.
+    if (initialProfile) {
+      setShopProfile(initialProfile);
+      const check = checkSubscriptionStatus();
+      setSubCheck(check);
+      setProfileLoaded(true);
+    } else if (tenant) {
       getBarberShopProfile(tenant)
         .then((prof) => {
           setShopProfile(prof);
@@ -115,7 +187,7 @@ function ClientDashboard() {
     } else {
       setSession(user);
     }
-  }, [navigate]);
+  }, [navigate, initialProfile]);
 
   const handleLogout = () => {
     const user = getCurrentUser();
@@ -219,6 +291,7 @@ function ClientDashboard() {
               >
                 <LogOut className="h-3.5 w-3.5" />
               </button>
+              {shopProfile && <InstallAppButton clinicName={shopProfile.name} />}
             </div>
           </div>
         </header>
@@ -282,16 +355,17 @@ function ClientDashboard() {
                 <span className="text-[9px] text-pink-300/80 font-mono tracking-tight mt-0.5">{session.phone}</span>
               )}
             </span>
-            <button
-              onClick={handleLogout}
-              className="p-1.5 rounded-lg bg-red-950/30 border border-red-500/50 hover:bg-red-650 hover:border-red-500 text-red-400 hover:text-white transition-all cursor-pointer flex items-center justify-center shadow-md active:scale-95"
-              title="Sair"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-            </button>
+              <button
+                onClick={handleLogout}
+                className="p-1.5 rounded-lg bg-red-950/30 border border-red-500/50 hover:bg-red-650 hover:border-red-500 text-red-400 hover:text-white transition-all cursor-pointer flex items-center justify-center shadow-md active:scale-95"
+                title="Sair"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+              {shopProfile && <InstallAppButton clinicName={shopProfile.name} />}
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
 
       {/* Navigation Tabs */}
       <div className="bg-zinc-950 py-2">
