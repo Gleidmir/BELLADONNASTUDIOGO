@@ -1,7 +1,23 @@
 import type { Context } from "@netlify/edge-functions";
 
-const SUPABASE_URL = import.meta.env?.SUPABASE_URL || "https://jivbwqghmiwxgrljkmrp.supabase.co";
-const SUPABASE_ANON_KEY = import.meta.env?.SUPABASE_ANON_KEY || "sb_publishable_D-2zZjJok7kV7V4-cvu9Wg_azYUv1tc";
+const envGet = (key: string): string | undefined => {
+  try {
+    const g = globalThis as Record<string, any>;
+    if (g.Netlify?.env?.get) return g.Netlify.env.get(key);
+    if (g.Deno?.env?.get) return g.Deno.env.get(key);
+    if ((import.meta as any)?.env?.[key]) return (import.meta as any).env[key];
+  } catch {}
+  return undefined;
+};
+
+const SUPABASE_URL =
+  envGet("VITE_SUPABASE_URL") ||
+  envGet("SUPABASE_URL") ||
+  "https://pqrnyketwfxtoachukkv.supabase.co";
+const SUPABASE_ANON_KEY =
+  envGet("VITE_SUPABASE_ANON_KEY") ||
+  envGet("SUPABASE_ANON_KEY") ||
+  "sb_publishable_xBUUmODpo_ompZFh7_VNCw_irP8y70W";
 const DEFAULT_ICON = "/og_image.png?v=6";
 
 export const config = {
@@ -126,7 +142,7 @@ export default async (request: Request, context: Context) => {
       { src: iconUrl, sizes: "192x192", type: iconType, purpose: "any maskable" },
       { src: iconUrl, sizes: "512x512", type: iconType, purpose: "any maskable" },
     ],
-    categories: ["medical", "health", "lifestyle"],
+    categories: ["beauty", "lifestyle"],
     shortcuts: [
       {
         name: "Agendar Horário",

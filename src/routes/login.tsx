@@ -13,7 +13,7 @@ export const Route = createFileRoute("/login")({
   loader: async (ctx) => {
     const loc = (ctx as any)?.location;
     const search = (loc?.search ?? {}) as Record<string, unknown>;
-    const tenant = (search.t as string) || (search.barberia as string) || "";
+    const tenant = (search.t as string) || (search.barberia as string) || (search.clinica as string) || "";
     if (tenant) {
       const profile = await getBarberShopProfile(tenant);
       const pngIcon = profile?.logoUrl ? await getClinicPngMirror(profile) : null;
@@ -32,7 +32,7 @@ export const Route = createFileRoute("/login")({
     const isStorageLogo = logoUrl.includes(".supabase.co/storage");
     const mirrorUrl = tenantPrefix && logoUrl && !logoUrl.includes("/clinics/") && !isStorageLogo ? `/clinics/${tenantPrefix}.webp` : null;
     const finalImage = mirrorUrl ? `https://belladonnastudiogo.netlify.app${mirrorUrl}` : (logoUrl || DEFAULT_OG_IMAGE);
-    const imageType = finalImage.toLowerCase().split("?")[0].endsWith(".webp") ? "image/webp" : finalImage.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg";
+    const imageType = finalImage.toLowerCase().split("?")[0].endsWith(".webp") ? "image/webp" : finalImage.toLowerCase().split("?")[0].endsWith(".png") ? "image/png" : "image/jpeg";
     const pngIcon = (loaderData as any)?.pngIcon as string | null | undefined;
     const appleTouchIcon =
       pngIcon ||
@@ -127,7 +127,7 @@ function LoginPage() {
     const checkSession = async () => {
       if (isSupabaseConfigured) {
         const { data: { session } } = await supabase.auth.getSession();
-        
+
         // Só redireciona para o admin se não for um link direto de cliente (t ou barberia)
         const params = new URLSearchParams(window.location.search);
         const isClientLink = params.get("t") || params.get("barberia");
@@ -181,7 +181,7 @@ function LoginPage() {
     setTimeout(async () => {
       // Add or find client in database
       const client = await addClient(clientName, clientPhone);
-      
+
       // Save session
       setCurrentUser({
         role: "client",
@@ -231,7 +231,7 @@ function LoginPage() {
       // Fallback local if Supabase is not configured: check if there's a custom password saved
       const storedPassword = typeof window !== "undefined" ? window.localStorage.getItem(`mbg_local_password_${adminEmail}`) : null;
       const expectedPassword = storedPassword || "123456";
-      
+
       if (adminPassword === expectedPassword) {
         setCurrentUser({
           role: "admin",
@@ -256,9 +256,8 @@ function LoginPage() {
 
       {/* Main card */}
       <main className="flex-1 flex items-center justify-center px-4 py-8">
-        <div className={`w-full max-w-md glass-card rounded-3xl p-8 shadow-2xl transition-all duration-500 ${
-          activeTab === "client" ? "glow-emerald" : "glow-gold"
-        }`}>
+        <div className={`w-full max-w-md glass-card rounded-3xl p-8 shadow-2xl transition-all duration-500 ${activeTab === "client" ? "glow-emerald" : "glow-gold"
+          }`}>
           {/* Logo */}
           <div className="flex flex-col items-center mb-8">
             {shopProfile?.logoUrl ? (
@@ -281,7 +280,7 @@ function LoginPage() {
               {isAdminOverride ? "Identifique-se para acessar o painel" : isClientOnly ? "Identifique-se para Agendar seu Horário" : "Selecione como deseja acessar"}
             </p>
           </div>
- 
+
           {/* Role selection tab */}
           {isAdminOverride ? (
             <div className="flex justify-center mb-6">

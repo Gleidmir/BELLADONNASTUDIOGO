@@ -470,7 +470,7 @@ export const getBarbers = async (): Promise<Barber[]> => {
   return getStorageItem<Barber[]>("mbg_barbers", defaultBarbers);
 };
 
-export const addBarber = async (barber: Omit<Barber, "id">): Promise<Barber> => {
+export const addBarber = async (barber: Omit<Barber, "id"> & { id?: string }): Promise<Barber> => {
   const currentBarbers = await getBarbers();
   if (currentBarbers.length >= 5) {
     toast.error("Limite máximo de 5 barbeiros atingido.");
@@ -479,7 +479,7 @@ export const addBarber = async (barber: Omit<Barber, "id">): Promise<Barber> => 
 
   const newBarber: Barber = {
     ...barber,
-    id: `b_${Date.now()}`,
+    id: barber.id || `b_${Date.now()}`,
     workHours: barber.workHours || DEFAULT_WORK_HOURS,
   };
 
@@ -598,6 +598,13 @@ export const deleteBarber = async (id: string): Promise<void> => {
         .eq("id", id)
         .eq("tenant_id", tenantId);
       if (error) throw error;
+      // Remove eventual foto do atendente no Storage para não acumular arquivos no plano gratuito
+      const safeTenant = sanitizeStorageKey(tenantId);
+      const safeBarber = sanitizeStorageKey(id);
+      supabase.storage
+        .from("clinic-logos")
+        .remove([`avatars/avatar_${safeTenant}_${safeBarber}.webp`, `avatars/avatar_${safeTenant}_${safeBarber}.png`])
+        .catch(() => {});
       toast.success("Barbeiro removido do Supabase!");
       return;
     } catch (e) {
@@ -1558,24 +1565,31 @@ export const deleteBarberShop = async (tenantId: string): Promise<boolean> => {
   return false;
 };
 
-// Upload de logo direto para o Supabase Storage (bucket clinic-logos).
-// Nome FIXO por clínica: cada novo upload sobrescreve o anterior (upsert), então
-// o storage nunca acumula cópias — 1 objeto por clínica. A versão ?v= na URL
-// força WhatsApp/navegador a buscar a foto nova em vez da em cache.
-export const uploadLogoToSupabase = async (dataUrl: string, tenantId: string): Promise<string | null> => {
+const sanitizeStorageKey = (value: string): string =>
+  value.replace(/[^a-zA-Z0-9]/g, "_");
+
+async function resolveUploadBlob(source: Blob | string): Promise<Blob> {
+  if (source instanceof Blob) return source;
+  const res = await fetch(source);
+  return await res.blob();
+}
+
+async function uploadImageToStorage(
+  source: Blob | string,
+  buildPath: (ext: "png" | "webp") => string
+): Promise<string | null> {
   if (!isSupabaseConfigured) return null;
   try {
-    const res = await fetch(dataUrl);
-    const blob = await res.blob();
+    const blob = await resolveUploadBlob(source);
     const isPng = blob.type === "image/png";
-    const fileExt = isPng ? "png" : "webp";
-    const fileName = `logo_${tenantId.replace(/[^a-zA-Z0-9]/g, "_")}.${fileExt}`;
-    const filePath = `logos/${fileName}`;
+    const fileExt: "png" | "webp" = isPng ? "png" : "webp";
+    const filePath = buildPath(fileExt);
 
     const { error } = await supabase.storage
       .from("clinic-logos")
       .upload(filePath, blob, {
         contentType: isPng ? "image/png" : "image/webp",
+        cacheControl: "3600",
         upsert: true,
       });
 
@@ -1594,6 +1608,27 @@ export const uploadLogoToSupabase = async (dataUrl: string, tenantId: string): P
     console.error("Erro ao subir imagem no Supabase Storage:", e);
     return null;
   }
+}
+
+// Upload de logo direto para o Supabase Storage (bucket clinic-logos).
+// Nome FIXO por clínica: cada novo upload sobrescreve o anterior (upsert), então
+// o storage nunca acumula cópias — 1 objeto por clínica. A versão ?v= na URL
+// força WhatsApp/navegador a buscar a foto nova em vez da em cache.
+export const uploadLogoToSupabase = async (source: Blob | string, tenantId: string): Promise<string | null> => {
+  const safeTenant = sanitizeStorageKey(tenantId);
+  return uploadImageToStorage(source, (ext) => `logos/logo_${safeTenant}.${ext}`);
+};
+
+// Upload de avatar de atendente/profissional para o Supabase Storage (bucket clinic-logos).
+// Nome FIXO por (tenantId, barberId) para sobrescrever em edições sem acumular arquivos.
+export const uploadBarberAvatarToSupabase = async (
+  source: Blob | string,
+  tenantId: string,
+  barberId: string
+): Promise<string | null> => {
+  const safeTenant = sanitizeStorageKey(tenantId);
+  const safeBarber = sanitizeStorageKey(barberId);
+  return uploadImageToStorage(source, (ext) => `avatars/avatar_${safeTenant}_${safeBarber}.${ext}`);
 };
 
 // Ícone do iOS (apple-touch-icon exige PNG): se o logo for do Supabase Storage

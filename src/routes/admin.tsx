@@ -72,6 +72,7 @@ import {
   getBarberShopProfile,
   updateBarberShopProfile,
   uploadLogoToSupabase,
+  uploadBarberAvatarToSupabase,
   type BarberShopProfile,
   type SubscriptionCheck,
   DEFAULT_WORK_HOURS,
@@ -103,6 +104,54 @@ function WhatsAppIcon({ className }: { className?: string }) {
       <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
     </svg>
   );
+}
+
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Redimensiona e comprime imagem no navegador para WebP leve (~10-40KB) antes de
+ * enviar ao Supabase Storage, economizando armazenamento e banda do cliente.
+ */
+async function compressImageFile(file: File, maxSize = 400, quality = 0.8): Promise<Blob> {
+  if (!file.type.startsWith("image/")) {
+    throw new Error("Por favor, selecione uma imagem válida.");
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    throw new Error("A imagem deve ter no máximo 5MB.");
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    return await new Promise<Blob>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        let { width, height } = img;
+        if (width > height) {
+          if (width > maxSize) {
+            height = Math.round((height * maxSize) / width);
+            width = maxSize;
+          }
+        } else if (height > maxSize) {
+          width = Math.round((width * maxSize) / height);
+          height = maxSize;
+        }
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return reject(new Error("Canvas context failed"));
+        ctx.drawImage(img, 0, 0, width, height);
+        canvas.toBlob(
+          (blob) => (blob ? resolve(blob) : reject(new Error("Compression failed"))),
+          "image/webp",
+          quality
+        );
+      };
+      img.onerror = () => reject(new Error("Image load failed"));
+      img.src = objectUrl;
+    });
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 export const Route = createFileRoute("/admin")({
@@ -168,6 +217,8 @@ function AdminDashboard() {
   // Edit/Add barber form state
   const [showBarberForm, setShowBarberForm] = useState(false);
   const [editingBarber, setEditingBarber] = useState<Barber | null>(null);
+  const [draftBarberId, setDraftBarberId] = useState<string | null>(null);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [barberName, setBarberName] = useState("");
   const [barberAvatar, setBarberAvatar] = useState("");
   const [barberPhone, setBarberPhone] = useState("");
@@ -176,6 +227,15 @@ function AdminDashboard() {
   const [barberEndTime, setBarberEndTime] = useState("19:00");
   const [barberWorkHours, setBarberWorkHours] = useState<string[]>(DEFAULT_WORK_HOURS);
   const [barberBlockedDates, setBarberBlockedDates] = useState("");
+
+  const resolveAdminTenantEmail = async (): Promise<string> => {
+    const localUser = getCurrentUser();
+    if (isSupabaseConfigured) {
+      const { data } = await supabase.auth.getSession();
+      if (data.session?.user?.email) return data.session.user.email;
+    }
+    return localUser?.email || "default";
+  };
 
   // Edit/Add client form state
   const [showClientForm, setShowClientForm] = useState(false);
@@ -455,6 +515,7 @@ function AdminDashboard() {
           return;
         }
         await addBarber({
+          id: draftBarberId || undefined,
           name: barberName,
           avatar: avatarUrl,
           phone: cleanPhone || undefined,
@@ -466,6 +527,7 @@ function AdminDashboard() {
         });
       }
 
+      setDraftBarberId(null);
       setBarberName("");
       setBarberAvatar("");
       setBarberPhone("");
@@ -484,6 +546,7 @@ function AdminDashboard() {
 
   const handleEditBarberClick = (barber: Barber) => {
     setEditingBarber(barber);
+    setDraftBarberId(null);
     setBarberName(barber.name);
     setBarberAvatar(barber.avatar);
     setBarberPhone(barber.phone || "");
@@ -1520,6 +1583,7 @@ function AdminDashboard() {
                   <button
                     onClick={() => {
                       setEditingBarber(null);
+                      setDraftBarberId(`b_${Date.now()}`);
                       setBarberName("");
                       setBarberAvatar("");
                       setBarberPhone("");
@@ -1573,14 +1637,70 @@ function AdminDashboard() {
                     </div>
 
                     <div>
-                      <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">Foto (URL da Imagem - Opcional)</label>
-                      <input
-                        type="url"
-                        value={barberAvatar}
-                        onChange={(e) => setBarberAvatar(e.target.value)}
-                        placeholder="Deixe em branco para usar foto padrão"
-                        className="w-full rounded-xl bg-zinc-950 mt-1.5 px-4 py-3 text-xs text-pink-300 placeholder:text-zinc-650 ring-2 ring-pink-500/50 shadow-[0_0_10px_rgba(244,114,182,0.25)] focus:ring-pink-400 focus:outline-none transition-all"
-                      />
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">Foto da Profissional (Opcional)</label>
+                      <div className="mt-1.5 flex items-center gap-3">
+                        <div className="w-12 h-12 rounded-full overflow-hidden border-2 border-pink-500/40 bg-zinc-950 shrink-0 flex items-center justify-center">
+                          {barberAvatar ? (
+                            <img src={barberAvatar} alt="Prévia" className="w-full h-full object-cover" />
+                          ) : (
+                            <Users className="h-5 w-5 text-zinc-600" />
+                          )}
+                        </div>
+                        <label className="flex-1 rounded-xl bg-zinc-950 border-2 border-dashed border-pink-500/30 px-3 py-2.5 text-center cursor-pointer hover:border-pink-500 hover:bg-zinc-900/50 transition-all">
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={uploadingAvatar}
+                            className="sr-only"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = "";
+                              if (!file) return;
+                              const toastId = toast.loading("Comprimindo e enviando foto...");
+                              setUploadingAvatar(true);
+                              try {
+                                const optimizedBlob = await compressImageFile(file, 300, 0.78);
+                                const tenantEmail = await resolveAdminTenantEmail();
+                                const targetBarberId = editingBarber?.id || draftBarberId || `b_${Date.now()}`;
+                                if (!editingBarber && !draftBarberId) setDraftBarberId(targetBarberId);
+                                const publicUrl = await uploadBarberAvatarToSupabase(optimizedBlob, tenantEmail, targetBarberId);
+                                if (publicUrl) {
+                                  setBarberAvatar(publicUrl);
+                                  if (editingBarber) {
+                                    await updateBarber({ ...editingBarber, avatar: publicUrl });
+                                    setEditingBarber({ ...editingBarber, avatar: publicUrl });
+                                  }
+                                  toast.success("Foto enviada!", { id: toastId });
+                                } else {
+                                  toast.error("Falha no upload. Tente novamente.", { id: toastId });
+                                }
+                              } catch (err: any) {
+                                toast.error(err?.message || "Erro ao processar/enviar foto.", { id: toastId });
+                              } finally {
+                                setUploadingAvatar(false);
+                                toast.dismiss(toastId);
+                              }
+                            }}
+                          />
+                          <div className="flex items-center justify-center gap-1.5">
+                            <Upload className="h-4 w-4 text-pink-400 shrink-0" />
+                            <span className="text-xs font-bold text-pink-400">
+                              {uploadingAvatar ? "Enviando..." : barberAvatar ? "Trocar foto" : "Enviar foto"}
+                            </span>
+                          </div>
+                          <span className="text-[9px] text-zinc-500 block mt-0.5">Auto-comprime (300px WebP ~15KB)</span>
+                        </label>
+                        {barberAvatar && (
+                          <button
+                            type="button"
+                            onClick={() => setBarberAvatar("")}
+                            className="p-2 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-red-400 hover:border-red-500/40 transition-colors cursor-pointer"
+                            title="Remover foto (usar padrão)"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -1699,6 +1819,7 @@ function AdminDashboard() {
                       onClick={() => {
                         setShowBarberForm(false);
                         setEditingBarber(null);
+                        setDraftBarberId(null);
                         setBarberName("");
                         setBarberAvatar("");
                         setBarberPhone("");
@@ -1714,7 +1835,8 @@ function AdminDashboard() {
                     </button>
                     <button
                       type="submit"
-                      className="rounded-xl bg-pink-600 hover:bg-pink-500 text-white px-6 py-2.5 text-xs font-bold transition-all shadow"
+                      disabled={uploadingAvatar}
+                      className="rounded-xl bg-pink-600 hover:bg-pink-500 disabled:opacity-50 text-white px-6 py-2.5 text-xs font-bold transition-all shadow"
                     >
                       {editingBarber ? "Salvar Alterações" : "Adicionar Profissional"}
                     </button>
@@ -1859,55 +1981,13 @@ function AdminDashboard() {
                               className="sr-only"
                               onChange={async (e) => {
                                 const file = e.target.files?.[0];
+                                e.target.value = "";
                                 if (!file) return;
-                                if (!file.type.startsWith("image/")) {
-                                  toast.error("Por favor, selecione uma imagem válida.");
-                                  return;
-                                }
-                                if (file.size > 5 * 1024 * 1024) {
-                                  toast.error("A imagem deve ter no máximo 5MB.");
-                                  return;
-                                }
                                 const toastId = toast.loading("Processando e enviando imagem...");
                                 try {
-                                  // Redimensiona e comprime a imagem antes do upload (máx 400x400, 80% qualidade)
-                                  const optimizedBlob = await new Promise<Blob>((resolve, reject) => {
-                                    const img = new Image();
-                                    img.onload = () => {
-                                      const canvas = document.createElement("canvas");
-                                      const maxSize = 400;
-                                      let { width, height } = img;
-                                      if (width > height) {
-                                        if (width > maxSize) {
-                                          height = (height * maxSize) / width;
-                                          width = maxSize;
-                                        }
-                                      } else {
-                                        if (height > maxSize) {
-                                          width = (width * maxSize) / height;
-                                          height = maxSize;
-                                        }
-                                      }
-                                      canvas.width = width;
-                                      canvas.height = height;
-                                      const ctx = canvas.getContext("2d");
-                                      if (!ctx) return reject(new Error("Canvas context failed"));
-                                      ctx.drawImage(img, 0, 0, width, height);
-                                      canvas.toBlob(
-                                        (blob) => blob ? resolve(blob) : reject(new Error("Compression failed")),
-                                        "image/webp",
-                                        0.8
-                                      );
-                                    };
-                                    img.onerror = () => reject(new Error("Image load failed"));
-                                    img.src = URL.createObjectURL(file);
-                                  });
-
-                                  const localUser = getCurrentUser();
-                                  const tenantEmail = isSupabaseConfigured
-                                    ? (await supabase.auth.getSession()).data.session?.user?.email || "default"
-                                    : localUser?.email || "default";
-                                  const publicUrl = await uploadLogoToSupabase(URL.createObjectURL(optimizedBlob), tenantEmail);
+                                  const optimizedBlob = await compressImageFile(file, 400, 0.8);
+                                  const tenantEmail = await resolveAdminTenantEmail();
+                                  const publicUrl = await uploadLogoToSupabase(optimizedBlob, tenantEmail);
                                   if (publicUrl) {
                                     setShopLogoUrl(publicUrl);
                                     // Salva direto no banco ao enviar: o cliente já vê a foto
@@ -1923,9 +2003,9 @@ function AdminDashboard() {
                                   } else {
                                     toast.error("Falha no upload. Tente novamente.", { id: toastId });
                                   }
-                                } catch (err) {
+                                } catch (err: any) {
                                   console.error(err);
-                                  toast.error("Erro ao processar/enviar imagem.", { id: toastId });
+                                  toast.error(err?.message || "Erro ao processar/enviar imagem.", { id: toastId });
                                 } finally {
                                   toast.dismiss(toastId);
                                 }

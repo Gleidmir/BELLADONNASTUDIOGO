@@ -53,7 +53,7 @@ export const Route = createFileRoute("/client")({
     // LoaderFnContext não tem `search` — os params vêm em `location.search`.
     const loc = (ctx as any)?.location;
     const search = (loc?.search ?? {}) as Record<string, unknown>;
-    const tenant = (search.t as string) || (search.barberia as string) || "";
+    const tenant = (search.t as string) || (search.barberia as string) || (search.clinica as string) || "";
     if (tenant) {
       const profile = await getBarberShopProfile(tenant);
       const pngIcon = profile?.logoUrl ? await getClinicPngMirror(profile) : null;
@@ -75,7 +75,7 @@ export const Route = createFileRoute("/client")({
     const mirrorUrl = tenantPrefix && logoUrl && !logoUrl.includes("/clinics/") && !isStorageLogo ? `/clinics/${tenantPrefix}.webp` : null;
     // og:image precisa ser URL ABSOLUTA (WhatsApp/Facebook não resolvem relativo)
     const finalImage = mirrorUrl ? `https://belladonnastudiogo.netlify.app${mirrorUrl}` : (logoUrl || "https://belladonnastudiogo.netlify.app/og_image.png?v=6");
-    const imageType = finalImage.toLowerCase().split("?")[0].endsWith(".webp") ? "image/webp" : finalImage.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg";
+    const imageType = finalImage.toLowerCase().split("?")[0].endsWith(".webp") ? "image/webp" : finalImage.toLowerCase().split("?")[0].endsWith(".png") ? "image/png" : "image/jpeg";
     // iOS apple-touch-icon (PNG obrigatório): logo Storage convertido via weserv > espelho PNG > logo PNG/JPG direto.
     const pngIcon = (loaderData as any)?.pngIcon as string | null | undefined;
     const appleTouchIcon =

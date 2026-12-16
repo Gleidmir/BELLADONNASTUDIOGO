@@ -301,4 +301,74 @@ CREATE TRIGGER trg_check_barber_shop_subscription
   FOR EACH ROW EXECUTE FUNCTION public.check_barber_shop_subscription();
 
 
+-- ====================================================
+-- 6. STORAGE: BUCKET clinic-logos E ISOLAMENTO POR TENANT
+-- ====================================================
+-- Mantém leitura pública (necessária para clientes e prévia no WhatsApp) e
+-- restringe envio/edição/exclusão apenas ao dono autenticado de cada tenant.
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'clinic-logos',
+  'clinic-logos',
+  true,
+  1048576, -- 1MB máximo por arquivo (fotos comprimidas ficam em ~15-40KB)
+  ARRAY['image/webp', 'image/png', 'image/jpeg']
+)
+ON CONFLICT (id) DO UPDATE
+SET
+  public = true,
+  file_size_limit = 1048576,
+  allowed_mime_types = ARRAY['image/webp', 'image/png', 'image/jpeg'];
+
+DROP POLICY IF EXISTS "Leitura pública clinic-logos" ON storage.objects;
+CREATE POLICY "Leitura pública clinic-logos"
+ON storage.objects FOR SELECT
+USING (bucket_id = 'clinic-logos');
+
+DROP POLICY IF EXISTS "Upload próprio tenant clinic-logos" ON storage.objects;
+CREATE POLICY "Upload próprio tenant clinic-logos"
+ON storage.objects FOR INSERT TO authenticated
+WITH CHECK (
+  bucket_id = 'clinic-logos'
+  AND (
+    starts_with(name, 'logos/logo_' || regexp_replace(COALESCE(auth.jwt() ->> 'email', ''), '[^a-zA-Z0-9]', '_', 'g') || '.')
+    OR starts_with(name, 'avatars/avatar_' || regexp_replace(COALESCE(auth.jwt() ->> 'email', ''), '[^a-zA-Z0-9]', '_', 'g') || '_')
+    OR (auth.jwt() ->> 'email') = 'gleidmircristino@hotmail.com'
+  )
+);
+
+DROP POLICY IF EXISTS "Atualização próprio tenant clinic-logos" ON storage.objects;
+CREATE POLICY "Atualização próprio tenant clinic-logos"
+ON storage.objects FOR UPDATE TO authenticated
+USING (
+  bucket_id = 'clinic-logos'
+  AND (
+    starts_with(name, 'logos/logo_' || regexp_replace(COALESCE(auth.jwt() ->> 'email', ''), '[^a-zA-Z0-9]', '_', 'g') || '.')
+    OR starts_with(name, 'avatars/avatar_' || regexp_replace(COALESCE(auth.jwt() ->> 'email', ''), '[^a-zA-Z0-9]', '_', 'g') || '_')
+    OR (auth.jwt() ->> 'email') = 'gleidmircristino@hotmail.com'
+  )
+)
+WITH CHECK (
+  bucket_id = 'clinic-logos'
+  AND (
+    starts_with(name, 'logos/logo_' || regexp_replace(COALESCE(auth.jwt() ->> 'email', ''), '[^a-zA-Z0-9]', '_', 'g') || '.')
+    OR starts_with(name, 'avatars/avatar_' || regexp_replace(COALESCE(auth.jwt() ->> 'email', ''), '[^a-zA-Z0-9]', '_', 'g') || '_')
+    OR (auth.jwt() ->> 'email') = 'gleidmircristino@hotmail.com'
+  )
+);
+
+DROP POLICY IF EXISTS "Exclusão próprio tenant clinic-logos" ON storage.objects;
+CREATE POLICY "Exclusão próprio tenant clinic-logos"
+ON storage.objects FOR DELETE TO authenticated
+USING (
+  bucket_id = 'clinic-logos'
+  AND (
+    starts_with(name, 'logos/logo_' || regexp_replace(COALESCE(auth.jwt() ->> 'email', ''), '[^a-zA-Z0-9]', '_', 'g') || '.')
+    OR starts_with(name, 'avatars/avatar_' || regexp_replace(COALESCE(auth.jwt() ->> 'email', ''), '[^a-zA-Z0-9]', '_', 'g') || '_')
+    OR (auth.jwt() ->> 'email') = 'gleidmircristino@hotmail.com'
+  )
+);
+
+
+
 
