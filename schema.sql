@@ -320,10 +320,20 @@ SET
   file_size_limit = 1048576,
   allowed_mime_types = ARRAY['image/webp', 'image/png', 'image/jpeg'];
 
+-- Bucket é PUBLIC: links /object/public/clinic-logos/... carregam direto no WhatsApp e no app.
+-- Restringimos SELECT ao próprio tenant autenticado para impedir que listem arquivos de outros salões.
 DROP POLICY IF EXISTS "Leitura pública clinic-logos" ON storage.objects;
-CREATE POLICY "Leitura pública clinic-logos"
-ON storage.objects FOR SELECT
-USING (bucket_id = 'clinic-logos');
+DROP POLICY IF EXISTS "Leitura próprio tenant clinic-logos" ON storage.objects;
+CREATE POLICY "Leitura próprio tenant clinic-logos"
+ON storage.objects FOR SELECT TO authenticated
+USING (
+  bucket_id = 'clinic-logos'
+  AND (
+    starts_with(name, 'logos/logo_' || regexp_replace(COALESCE(auth.jwt() ->> 'email', ''), '[^a-zA-Z0-9]', '_', 'g') || '.')
+    OR starts_with(name, 'avatars/avatar_' || regexp_replace(COALESCE(auth.jwt() ->> 'email', ''), '[^a-zA-Z0-9]', '_', 'g') || '_')
+    OR (auth.jwt() ->> 'email') = 'gleidmircristino@hotmail.com'
+  )
+);
 
 DROP POLICY IF EXISTS "Upload próprio tenant clinic-logos" ON storage.objects;
 CREATE POLICY "Upload próprio tenant clinic-logos"
