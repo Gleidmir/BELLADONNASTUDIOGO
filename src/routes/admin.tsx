@@ -18,6 +18,7 @@ import {
   Sliders,
   Calendar,
   Layers,
+  ChevronLeft,
   ChevronRight,
   TrendingDown,
   UserCheck,
@@ -68,6 +69,8 @@ import {
   updateBarber,
   deleteBarber,
   Barber,
+  normalizeCommissionRate,
+  calculateBarberMonthlyPerformance,
   resetLocalDB,
   addClient,
   updateClient,
@@ -220,9 +223,10 @@ function AdminDashboard() {
   const [manualTime, setManualTime] = useState("");
   const [savingManualApt, setSavingManualApt] = useState(false);
 
-  // Search filters
+  // Search filters & dashboard month selector
   const [clientSearch, setClientSearch] = useState("");
   const [agendaFilter, setAgendaFilter] = useState<"all" | "pending" | "completed" | "cancelled">("all");
+  const [perfMonthOffset, setPerfMonthOffset] = useState(0);
 
   // Edit/Add service form state
   const [showServiceForm, setShowServiceForm] = useState(false);
@@ -239,6 +243,7 @@ function AdminDashboard() {
   const [barberName, setBarberName] = useState("");
   const [barberAvatar, setBarberAvatar] = useState("");
   const [barberPhone, setBarberPhone] = useState("");
+  const [barberCommissionRate, setBarberCommissionRate] = useState("100");
   const [barberWorkDays, setBarberWorkDays] = useState<number[]>([1, 2, 3, 4, 5, 6]);
   const [barberStartTime, setBarberStartTime] = useState("08:00");
   const [barberEndTime, setBarberEndTime] = useState("19:00");
@@ -512,6 +517,7 @@ function AdminDashboard() {
     }
 
     setLoading(true);
+    const commissionRate = normalizeCommissionRate(barberCommissionRate);
     try {
       if (editingBarber) {
         await updateBarber({
@@ -519,6 +525,7 @@ function AdminDashboard() {
           name: barberName,
           avatar: avatarUrl,
           phone: cleanPhone || undefined,
+          commissionRate,
           workDays: barberWorkDays,
           startTime: barberStartTime,
           endTime: barberEndTime,
@@ -537,6 +544,7 @@ function AdminDashboard() {
           name: barberName,
           avatar: avatarUrl,
           phone: cleanPhone || undefined,
+          commissionRate,
           workDays: barberWorkDays,
           startTime: barberStartTime,
           endTime: barberEndTime,
@@ -549,6 +557,7 @@ function AdminDashboard() {
       setBarberName("");
       setBarberAvatar("");
       setBarberPhone("");
+      setBarberCommissionRate("100");
       setBarberWorkDays([1, 2, 3, 4, 5, 6]);
       setBarberStartTime("06:00");
       setBarberEndTime("22:00");
@@ -568,6 +577,7 @@ function AdminDashboard() {
     setBarberName(barber.name);
     setBarberAvatar(barber.avatar);
     setBarberPhone(barber.phone || "");
+    setBarberCommissionRate(String(normalizeCommissionRate(barber.commissionRate)));
     setBarberWorkDays(barber.workDays || [1, 2, 3, 4, 5, 6]);
     setBarberStartTime(barber.startTime || "06:00");
     setBarberEndTime(barber.endTime || "22:00");
@@ -1121,24 +1131,136 @@ function AdminDashboard() {
                     </div>
                   </div>
 
-                  {/* Barber Performance Chart */}
-                  <div className="glass-card rounded-2xl p-5 min-w-0 overflow-hidden hover:glow-gold-sm transition-all duration-300">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-4">Desempenho por Profissional (Faturamento)</h3>
-                    <div className="h-64 min-w-0 overflow-hidden">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={stats.barberPerformance} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#27272a" vertical={false} />
-                          <XAxis dataKey="name" stroke="#71717a" fontSize={9} tickLine={false} interval={0} />
-                          <YAxis stroke="#71717a" fontSize={10} tickLine={false} axisLine={false} />
-                          <Tooltip
-                            contentStyle={{ backgroundColor: "#18181b", borderColor: "#27272a", borderRadius: "12px", fontSize: "11px" }}
-                            labelClassName="font-bold text-white"
-                          />
-                          <Bar dataKey="faturamento" fill="#f59e0b" radius={[4, 4, 0, 0]} name="Faturamento (R$)" />
-                        </BarChart>
-                      </ResponsiveContainer>
-                    </div>
-                  </div>
+                  {/* Barber Performance Chart (Monthly Closing: Bruto vs Líquido) */}
+                  {(() => {
+                    const nowRef = new Date();
+                    const targetMonth = new Date(nowRef.getFullYear(), nowRef.getMonth() + perfMonthOffset, 1);
+                    const monthlyPerf = calculateBarberMonthlyPerformance(
+                      appointments,
+                      barbers,
+                      targetMonth.getFullYear(),
+                      targetMonth.getMonth()
+                    );
+                    return (
+                      <div className="glass-card rounded-2xl p-5 min-w-0 overflow-hidden hover:glow-gold-sm transition-all duration-300 flex flex-col justify-between gap-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-300">
+                              Desempenho por Profissional (Bruto vs Líquido)
+                            </h3>
+                            <p className="text-[10px] text-zinc-400 mt-0.5">
+                              Fechamento: <span className="text-amber-400 font-semibold">{monthlyPerf.periodLabel}</span>
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1 rounded-xl bg-zinc-950 border border-zinc-800 px-1.5 py-1">
+                            <button
+                              type="button"
+                              onClick={() => setPerfMonthOffset((p) => p - 1)}
+                              className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 transition-colors cursor-pointer"
+                              title="Mês anterior"
+                              aria-label="Mês anterior"
+                            >
+                              <ChevronLeft className="h-3.5 w-3.5" />
+                            </button>
+                            <span className="text-[10px] font-bold text-white px-1.5 min-w-[68px] text-center">
+                              {monthlyPerf.shortMonthLabel}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={perfMonthOffset >= 0}
+                              onClick={() => setPerfMonthOffset((p) => Math.min(0, p + 1))}
+                              className="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-900 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                              title="Próximo mês"
+                              aria-label="Próximo mês"
+                            >
+                              <ChevronRight className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-4 text-[10px] font-bold">
+                          <span className="inline-flex items-center gap-1.5 text-amber-400">
+                            <span className="h-2.5 w-2.5 rounded-sm bg-amber-500 inline-block" />
+                            Bruto (Produzido)
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 text-emerald-400">
+                            <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500 inline-block" />
+                            Líquido (A Receber)
+                          </span>
+                        </div>
+
+                        <div className="h-56 min-w-0 overflow-hidden">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <BarChart data={monthlyPerf.items} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
+                              <CartesianGrid strokeDasharray="3 3" stroke="#27272a" vertical={false} />
+                              <XAxis dataKey="name" stroke="#71717a" fontSize={9} tickLine={false} interval={0} />
+                              <YAxis stroke="#71717a" fontSize={10} tickLine={false} axisLine={false} />
+                              <Tooltip
+                                content={({ active, payload }) => {
+                                  if (!active || !payload || payload.length === 0) return null;
+                                  const item = payload[0].payload;
+                                  return (
+                                    <div className="rounded-xl bg-zinc-950 border border-zinc-800 px-3 py-2 text-[11px] shadow-xl space-y-1">
+                                      <p className="font-extrabold text-white">
+                                        {item.name} <span className="text-pink-400">({item.commissionRate}%)</span>
+                                      </p>
+                                      <p className="text-amber-400 font-semibold">
+                                        Bruto produzido: {formatPrice(item.bruto)}
+                                      </p>
+                                      <p className="text-emerald-400 font-bold">
+                                        Líquido a receber: {formatPrice(item.liquido)}
+                                      </p>
+                                      <p className="text-zinc-400">
+                                        Fica no salão: {formatPrice(item.salao)} • {item.atendimentos} atend.
+                                      </p>
+                                    </div>
+                                  );
+                                }}
+                              />
+                              <Bar dataKey="bruto" fill="#f59e0b" radius={[4, 4, 0, 0]} name="Bruto (Produzido)" />
+                              <Bar dataKey="liquido" fill="#10b981" radius={[4, 4, 0, 0]} name="Líquido (A Receber)" />
+                            </BarChart>
+                          </ResponsiveContainer>
+                        </div>
+
+                        {/* Resumo numérico do mês por profissional */}
+                        <div className="border-t border-zinc-800/80 pt-3 space-y-2">
+                          <div className="grid grid-cols-3 gap-2 text-center bg-zinc-950/60 rounded-xl p-2.5 border border-zinc-800/60">
+                            <div>
+                              <span className="text-[9px] uppercase font-bold text-zinc-400 block">Bruto Mês</span>
+                              <span className="text-xs font-extrabold text-amber-400">{formatPrice(monthlyPerf.totalBruto)}</span>
+                            </div>
+                            <div>
+                              <span className="text-[9px] uppercase font-bold text-zinc-400 block">Pagar Equipe</span>
+                              <span className="text-xs font-extrabold text-emerald-400">{formatPrice(monthlyPerf.totalLiquido)}</span>
+                            </div>
+                            <div>
+                              <span className="text-[9px] uppercase font-bold text-zinc-400 block">Fica Salão</span>
+                              <span className="text-xs font-extrabold text-pink-400">{formatPrice(monthlyPerf.totalSalao)}</span>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1 max-h-28 overflow-y-auto pr-1">
+                            {monthlyPerf.items.map((item) => (
+                              <div
+                                key={item.name}
+                                className="flex items-center justify-between text-[11px] bg-zinc-950/40 rounded-lg px-2.5 py-1.5 border border-zinc-900"
+                              >
+                                <span className="font-bold text-white truncate">
+                                  {item.name} <span className="text-zinc-400 font-semibold">({item.commissionRate}%)</span>
+                                </span>
+                                <span className="shrink-0 font-mono text-[10px]">
+                                  <span className="text-amber-400">{formatPrice(item.bruto)}</span>
+                                  <span className="text-zinc-600 mx-1">→</span>
+                                  <span className="text-emerald-400 font-bold">{formatPrice(item.liquido)}</span>
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                 </div>
               )}
@@ -1888,6 +2010,7 @@ function AdminDashboard() {
                       setBarberName("");
                       setBarberAvatar("");
                       setBarberPhone("");
+                      setBarberCommissionRate("100");
                       setBarberWorkDays([1, 2, 3, 4, 5, 6]);
                       setBarberStartTime("06:00");
                       setBarberEndTime("22:00");
@@ -1913,7 +2036,7 @@ function AdminDashboard() {
                     {editingBarber ? "Editar Profissional" : "Cadastrar Nova Profissional"}
                   </h3>
                   
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">Nome da Profissional</label>
                       <input
@@ -1935,6 +2058,27 @@ function AdminDashboard() {
                         placeholder="Ex: (62) 99329-9120"
                         className="w-full rounded-xl bg-zinc-950 mt-1.5 px-4 py-3 text-xs text-pink-300 placeholder:text-zinc-650 ring-2 ring-pink-500/50 shadow-[0_0_10px_rgba(244,114,182,0.25)] focus:ring-pink-400 focus:outline-none transition-all"
                       />
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">Comissão / Ganho (%)</label>
+                      <div className="mt-1.5 flex items-center rounded-xl bg-zinc-950 ring-2 ring-pink-500/50 shadow-[0_0_10px_rgba(244,114,182,0.25)] focus-within:ring-pink-400 overflow-hidden">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="0.5"
+                          required
+                          value={barberCommissionRate}
+                          onChange={(e) => setBarberCommissionRate(e.target.value)}
+                          placeholder="100"
+                          className="w-full bg-transparent px-4 py-3 text-xs text-pink-300 placeholder:text-zinc-650 focus:outline-none"
+                        />
+                        <span className="pr-4 text-xs font-extrabold text-amber-400">%</span>
+                      </div>
+                      <p className="text-[10px] text-zinc-400 mt-1">
+                        Padrão 100%. Reduza se o colaborador receber porcentagem (ex: 50%).
+                      </p>
                     </div>
 
                     <div>
@@ -2124,6 +2268,7 @@ function AdminDashboard() {
                         setBarberName("");
                         setBarberAvatar("");
                         setBarberPhone("");
+                        setBarberCommissionRate("100");
                         setBarberWorkDays([1, 2, 3, 4, 5, 6]);
                         setBarberStartTime("06:00");
                         setBarberEndTime("22:00");
@@ -2160,8 +2305,11 @@ function AdminDashboard() {
                       />
                       <div>
                         <h4 className="text-xs font-black text-white uppercase tracking-wider">{barber.name}</h4>
-                        <div className="flex items-center gap-1.5 mt-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
                           <span className="text-[10px] text-zinc-500 font-bold">Profissional</span>
+                          <span className="text-[10px] font-extrabold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded-md">
+                            Comissão: {normalizeCommissionRate(barber.commissionRate)}%
+                          </span>
                           {barber.phone && (
                             <>
                               <span className="text-[10px] text-zinc-600">•</span>

@@ -17,9 +17,12 @@ CREATE TABLE IF NOT EXISTS public.barbers (
     end_time TEXT DEFAULT '19:00',
     blocked_dates TEXT DEFAULT '[]',
     work_hours TEXT DEFAULT '["06:00","06:30","07:00","07:30","08:00","08:30","09:00","09:30","10:00","10:30","11:00","11:30","12:00","12:30","13:00","13:30","14:00","14:30","15:00","15:30","16:00","16:30","17:00","17:30","18:00","18:30","19:00","19:30","20:00","20:30","21:00","21:30","22:00"]',
+    commission_rate NUMERIC(5,2) DEFAULT 100 NOT NULL,
     tenant_id TEXT DEFAULT 'default' NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
+
+ALTER TABLE public.barbers ADD COLUMN IF NOT EXISTS commission_rate NUMERIC(5,2) DEFAULT 100 NOT NULL;
 
 -- Habilitar Row Level Security (RLS) para Barbeiros (Leitura pública, escrita autenticada por tenant)
 ALTER TABLE public.barbers ENABLE ROW LEVEL SECURITY;

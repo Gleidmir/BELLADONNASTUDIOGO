@@ -16,12 +16,20 @@ export interface Barber {
   name: string;
   avatar: string;
   phone?: string;
+  commissionRate?: number; // porcentagem (0-100) que a profissional recebe sobre o bruto; padrão 100
   workDays?: number[]; // array of numbers [0-6] where 0 is Sunday, 1 is Monday...
   startTime?: string; // e.g. "08:00"
   endTime?: string; // e.g. "19:00"
   blockedDates?: string[]; // array of dates formatted YYYY-MM-DD
   workHours?: string[]; // array of times formatted HH:MM e.g. ["08:00", "08:30"]
 }
+
+export const normalizeCommissionRate = (value: unknown): number => {
+  if (value === null || value === undefined || value === "") return 100;
+  const num = Number(value);
+  if (Number.isNaN(num)) return 100;
+  return Math.round(Math.min(100, Math.max(0, num)) * 100) / 100;
+};
 
 export const DEFAULT_WORK_HOURS = [
   "06:00", "06:30", "07:00", "07:30", "08:00", "08:30", "09:00", "09:30",
@@ -315,6 +323,7 @@ const mapBarberFromDB = (b: any): Barber => {
     name: b.name,
     avatar: b.avatar,
     phone: b.phone || undefined,
+    commissionRate: normalizeCommissionRate(b.commission_rate),
     workDays: Array.isArray(workDays) ? workDays : [1, 2, 3, 4, 5, 6],
     startTime: b.start_time || "08:00",
     endTime: b.end_time || "19:00",
@@ -325,10 +334,10 @@ const mapBarberFromDB = (b: any): Barber => {
 
 // Default data
 const defaultBarbers: Barber[] = [
-  { id: "b1", name: "GISELLY", avatar: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&h=150&fit=crop&crop=face", phone: "5562993299120", workDays: [1, 2, 3, 4, 5, 6], startTime: "06:00", endTime: "22:00", blockedDates: [], workHours: DEFAULT_WORK_HOURS },
-  { id: "b2", name: "ALINE", avatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&h=150&fit=crop&crop=face", phone: "5562993299120", workDays: [1, 2, 3, 4, 5, 6], startTime: "06:00", endTime: "22:00", blockedDates: [], workHours: DEFAULT_WORK_HOURS },
-  { id: "b3", name: "JULIANA", avatar: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&h=150&fit=crop&crop=face", phone: "5562993299120", workDays: [1, 2, 3, 4, 5, 6], startTime: "06:00", endTime: "22:00", blockedDates: [], workHours: DEFAULT_WORK_HOURS },
-  { id: "b4", name: "CAROL", avatar: "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=150&h=150&fit=crop&crop=face", phone: "5562993299120", workDays: [1, 2, 3, 4, 5, 6], startTime: "06:00", endTime: "22:00", blockedDates: [], workHours: DEFAULT_WORK_HOURS },
+  { id: "b1", name: "GISELLY", avatar: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&h=150&fit=crop&crop=face", phone: "5562993299120", commissionRate: 100, workDays: [1, 2, 3, 4, 5, 6], startTime: "06:00", endTime: "22:00", blockedDates: [], workHours: DEFAULT_WORK_HOURS },
+  { id: "b2", name: "ALINE", avatar: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&h=150&fit=crop&crop=face", phone: "5562993299120", commissionRate: 100, workDays: [1, 2, 3, 4, 5, 6], startTime: "06:00", endTime: "22:00", blockedDates: [], workHours: DEFAULT_WORK_HOURS },
+  { id: "b3", name: "JULIANA", avatar: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&h=150&fit=crop&crop=face", phone: "5562993299120", commissionRate: 100, workDays: [1, 2, 3, 4, 5, 6], startTime: "06:00", endTime: "22:00", blockedDates: [], workHours: DEFAULT_WORK_HOURS },
+  { id: "b4", name: "CAROL", avatar: "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=150&h=150&fit=crop&crop=face", phone: "5562993299120", commissionRate: 100, workDays: [1, 2, 3, 4, 5, 6], startTime: "06:00", endTime: "22:00", blockedDates: [], workHours: DEFAULT_WORK_HOURS },
 ];
 
 const defaultServices: Service[] = [
@@ -592,13 +601,14 @@ export const addBarber = async (barber: Omit<Barber, "id"> & { id?: string }): P
   const newBarber: Barber = {
     ...barber,
     id: barber.id || `b_${Date.now()}`,
+    commissionRate: normalizeCommissionRate(barber.commissionRate),
     workHours: barber.workHours || DEFAULT_WORK_HOURS,
   };
 
   if (isSupabaseConfigured) {
     try {
       const tenantId = getCurrentTenantId();
-      const { error } = await supabase.from("barbers").insert({
+      const basePayload = {
         id: newBarber.id,
         name: newBarber.name,
         avatar: newBarber.avatar,
@@ -607,24 +617,27 @@ export const addBarber = async (barber: Omit<Barber, "id"> & { id?: string }): P
         start_time: newBarber.startTime || "08:00",
         end_time: newBarber.endTime || "19:00",
         blocked_dates: JSON.stringify(newBarber.blockedDates || []),
-        work_hours: JSON.stringify(newBarber.workHours || DEFAULT_WORK_HOURS),
         tenant_id: tenantId,
+      };
+      const { error } = await supabase.from("barbers").insert({
+        ...basePayload,
+        work_hours: JSON.stringify(newBarber.workHours || DEFAULT_WORK_HOURS),
+        commission_rate: newBarber.commissionRate,
       });
       if (error) {
-        if (error.message?.includes("work_hours") || error.code === "P0002" || error.code === "42703") {
-          console.warn("work_hours column not found. Inserting without it...");
-          const { error: fallbackError } = await supabase.from("barbers").insert({
-            id: newBarber.id,
-            name: newBarber.name,
-            avatar: newBarber.avatar,
-            phone: newBarber.phone,
-            work_days: JSON.stringify(newBarber.workDays || [1, 2, 3, 4, 5, 6]),
-            start_time: newBarber.startTime || "08:00",
-            end_time: newBarber.endTime || "19:00",
-            blocked_dates: JSON.stringify(newBarber.blockedDates || []),
-            tenant_id: tenantId,
+        if (error.message?.includes("commission_rate") || error.message?.includes("work_hours") || error.code === "P0002" || error.code === "PGRST204" || error.code === "42703") {
+          const { error: withoutCommError } = await supabase.from("barbers").insert({
+            ...basePayload,
+            work_hours: JSON.stringify(newBarber.workHours || DEFAULT_WORK_HOURS),
           });
-          if (fallbackError) throw fallbackError;
+          if (withoutCommError) {
+            if (withoutCommError.message?.includes("work_hours") || withoutCommError.code === "P0002" || withoutCommError.code === "PGRST204" || withoutCommError.code === "42703") {
+              const { error: minimalError } = await supabase.from("barbers").insert(basePayload);
+              if (minimalError) throw minimalError;
+            } else {
+              throw withoutCommError;
+            }
+          }
         } else {
           throw error;
         }
@@ -645,41 +658,57 @@ export const addBarber = async (barber: Omit<Barber, "id"> & { id?: string }): P
 };
 
 export const updateBarber = async (updatedBarber: Barber): Promise<void> => {
+  const normalizedBarber: Barber = {
+    ...updatedBarber,
+    commissionRate: normalizeCommissionRate(updatedBarber.commissionRate),
+  };
   if (isSupabaseConfigured) {
     try {
       const tenantId = getCurrentTenantId();
+      const basePayload = {
+        name: normalizedBarber.name,
+        avatar: normalizedBarber.avatar,
+        phone: normalizedBarber.phone,
+        work_days: JSON.stringify(normalizedBarber.workDays || [1, 2, 3, 4, 5, 6]),
+        start_time: normalizedBarber.startTime || "08:00",
+        end_time: normalizedBarber.endTime || "19:00",
+        blocked_dates: JSON.stringify(normalizedBarber.blockedDates || []),
+      };
       const { error } = await supabase
         .from("barbers")
         .update({
-          name: updatedBarber.name,
-          avatar: updatedBarber.avatar,
-          phone: updatedBarber.phone,
-          work_days: JSON.stringify(updatedBarber.workDays || [1, 2, 3, 4, 5, 6]),
-          start_time: updatedBarber.startTime || "08:00",
-          end_time: updatedBarber.endTime || "19:00",
-          blocked_dates: JSON.stringify(updatedBarber.blockedDates || []),
-          work_hours: JSON.stringify(updatedBarber.workHours || DEFAULT_WORK_HOURS),
+          ...basePayload,
+          work_hours: JSON.stringify(normalizedBarber.workHours || DEFAULT_WORK_HOURS),
+          commission_rate: normalizedBarber.commissionRate,
         })
-        .eq("id", updatedBarber.id)
+        .eq("id", normalizedBarber.id)
         .eq("tenant_id", tenantId);
 
       if (error) {
-        if (error.message?.includes("work_hours") || error.code === "P0002" || error.code === "42703") {
-          console.warn("work_hours column not found. Updating without it...");
-          const { error: fallbackError } = await supabase
+        if (error.message?.includes("commission_rate") || error.message?.includes("work_hours") || error.code === "P0002" || error.code === "PGRST204" || error.code === "42703") {
+          const { error: withoutCommError } = await supabase
             .from("barbers")
             .update({
-              name: updatedBarber.name,
-              avatar: updatedBarber.avatar,
-              phone: updatedBarber.phone,
-              work_days: JSON.stringify(updatedBarber.workDays || [1, 2, 3, 4, 5, 6]),
-              start_time: updatedBarber.startTime || "08:00",
-              end_time: updatedBarber.endTime || "19:00",
-              blocked_dates: JSON.stringify(updatedBarber.blockedDates || []),
+              ...basePayload,
+              work_hours: JSON.stringify(normalizedBarber.workHours || DEFAULT_WORK_HOURS),
             })
-            .eq("id", updatedBarber.id)
+            .eq("id", normalizedBarber.id)
             .eq("tenant_id", tenantId);
-          if (fallbackError) throw fallbackError;
+          if (withoutCommError) {
+            if (withoutCommError.message?.includes("work_hours") || withoutCommError.code === "P0002" || withoutCommError.code === "PGRST204" || withoutCommError.code === "42703") {
+              const { error: minimalError } = await supabase
+                .from("barbers")
+                .update(basePayload)
+                .eq("id", normalizedBarber.id)
+                .eq("tenant_id", tenantId);
+              if (minimalError) throw minimalError;
+            } else {
+              throw withoutCommError;
+            }
+          }
+          if ((normalizedBarber.commissionRate ?? 100) !== 100) {
+            toast.warning("Dados salvos! Rode o SQL de comissão no Supabase para salvar a % na nuvem.");
+          }
         } else {
           throw error;
         }
@@ -692,9 +721,9 @@ export const updateBarber = async (updatedBarber: Barber): Promise<void> => {
   }
 
   const barbers = await getBarbers();
-  const index = barbers.findIndex((b) => b.id === updatedBarber.id);
+  const index = barbers.findIndex((b) => b.id === normalizedBarber.id);
   if (index !== -1) {
-    barbers[index] = updatedBarber;
+    barbers[index] = normalizedBarber;
     setStorageItem("mbg_barbers", barbers);
     toast.success("Profissional atualizada localmente!");
   }
@@ -1455,6 +1484,108 @@ export const activateSubscription = async (code: string): Promise<boolean> => {
   }
 
   return true;
+};
+
+export interface BarberMonthlyItem {
+  name: string;
+  commissionRate: number;
+  bruto: number;
+  liquido: number;
+  salao: number;
+  atendimentos: number;
+}
+
+export interface BarberMonthlyPerformance {
+  items: BarberMonthlyItem[];
+  monthLabel: string;
+  shortMonthLabel: string;
+  periodLabel: string;
+  daysInMonth: number;
+  totalBruto: number;
+  totalLiquido: number;
+  totalSalao: number;
+}
+
+const FULL_MONTH_NAMES = [
+  "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+  "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
+];
+const SHORT_MONTH_NAMES = [
+  "Jan", "Fev", "Mar", "Abr", "Mai", "Jun",
+  "Jul", "Ago", "Set", "Out", "Nov", "Dez",
+];
+
+/**
+ * Calcula o fechamento mensal exato por colaborador do dia 01 até o último dia real
+ * do mês (28/29 em fevereiro bissexto, 30 ou 31 nos demais meses), separando Bruto e Líquido.
+ */
+export const calculateBarberMonthlyPerformance = (
+  appointments: Appointment[],
+  barbers: Barber[],
+  year: number,
+  monthIndex: number
+): BarberMonthlyPerformance => {
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const mm = String(monthIndex + 1).padStart(2, "0");
+  const monthStartStr = `${year}-${mm}-01`;
+  const monthEndStr = `${year}-${mm}-${String(daysInMonth).padStart(2, "0")}`;
+
+  const sums: Record<string, { bruto: number; count: number; rate: number }> = {};
+  const rateById = new Map<string, number>();
+  const rateByName = new Map<string, number>();
+
+  barbers.forEach((b) => {
+    const rate = normalizeCommissionRate(b.commissionRate);
+    rateById.set(b.id, rate);
+    rateByName.set(b.name, rate);
+    sums[b.name] = { bruto: 0, count: 0, rate };
+  });
+
+  appointments.forEach((apt) => {
+    if (apt.status !== "completed") return;
+    if (!apt.date || apt.date < monthStartStr || apt.date > monthEndStr) return;
+
+    const price = Number(apt.price) || 0;
+    const rate = rateById.get(apt.barberId) ?? rateByName.get(apt.barberName) ?? 100;
+    if (!sums[apt.barberName]) {
+      sums[apt.barberName] = { bruto: 0, count: 0, rate };
+    }
+    sums[apt.barberName].bruto += price;
+    sums[apt.barberName].count += 1;
+  });
+
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  let totalBruto = 0;
+  let totalLiquido = 0;
+  let totalSalao = 0;
+
+  const items: BarberMonthlyItem[] = Object.entries(sums).map(([name, data]) => {
+    const bruto = round2(data.bruto);
+    const liquido = round2(bruto * (data.rate / 100));
+    const salao = round2(bruto - liquido);
+    totalBruto = round2(totalBruto + bruto);
+    totalLiquido = round2(totalLiquido + liquido);
+    totalSalao = round2(totalSalao + salao);
+    return {
+      name,
+      commissionRate: data.rate,
+      bruto,
+      liquido,
+      salao,
+      atendimentos: data.count,
+    };
+  });
+
+  return {
+    items,
+    monthLabel: `${FULL_MONTH_NAMES[monthIndex]}/${year}`,
+    shortMonthLabel: `${SHORT_MONTH_NAMES[monthIndex]}/${year}`,
+    periodLabel: `01/${mm} a ${String(daysInMonth).padStart(2, "0")}/${mm}/${year}`,
+    daysInMonth,
+    totalBruto,
+    totalLiquido,
+    totalSalao,
+  };
 };
 
 // --- STATS ---
