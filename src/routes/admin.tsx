@@ -63,6 +63,7 @@ import {
   Client,
   getBarbers,
   addBarber,
+  MAX_PROFESSIONALS,
   updateBarber,
   deleteBarber,
   Barber,
@@ -525,8 +526,8 @@ function AdminDashboard() {
         });
         setEditingBarber(null);
       } else {
-        if (barbers.length >= 5) {
-          toast.error("Limite máximo de 5 profissionais atingido! Se precisar de mais, entre em contato com o suporte.");
+        if (barbers.length >= MAX_PROFESSIONALS) {
+          toast.error(`Limite máximo de ${MAX_PROFESSIONALS} profissionais atingido! Se precisar de mais, entre em contato com o suporte.`);
           setLoading(false);
           return;
         }

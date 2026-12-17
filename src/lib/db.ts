@@ -555,11 +555,13 @@ export const getBarbers = async (): Promise<Barber[]> => {
   return getStorageItem<Barber[]>("mbg_barbers", defaultBarbers);
 };
 
+export const MAX_PROFESSIONALS = 6;
+
 export const addBarber = async (barber: Omit<Barber, "id"> & { id?: string }): Promise<Barber> => {
   const currentBarbers = await getBarbers();
-  if (currentBarbers.length >= 5) {
-    toast.error("Limite máximo de 5 profissionais atingido.");
-    throw new Error("Limite de 5 profissionais atingido.");
+  if (currentBarbers.length >= MAX_PROFESSIONALS) {
+    toast.error(`Limite máximo de ${MAX_PROFESSIONALS} profissionais atingido.`);
+    throw new Error(`Limite de ${MAX_PROFESSIONALS} profissionais atingido.`);
   }
 
   const newBarber: Barber = {
