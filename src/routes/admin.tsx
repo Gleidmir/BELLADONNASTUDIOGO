@@ -53,6 +53,7 @@ import {
   updateAppointmentStatus,
   addAppointment,
   isSlotAvailable,
+  resolveServicesDuration,
   sanitizeSlug,
   addService,
   updateService,
@@ -211,7 +212,7 @@ function AdminDashboard() {
   const [showManualAptForm, setShowManualAptForm] = useState(false);
   const [manualClientName, setManualClientName] = useState("");
   const [manualClientPhone, setManualClientPhone] = useState("");
-  const [manualServiceId, setManualServiceId] = useState("");
+  const [manualServiceIds, setManualServiceIds] = useState<string[]>([]);
   const [manualBarberId, setManualBarberId] = useState("");
   const [manualDate, setManualDate] = useState("");
   const [manualTime, setManualTime] = useState("");
@@ -699,12 +700,14 @@ function AdminDashboard() {
       toast.error("Preencha o nome e o celular do cliente (com DDD).");
       return;
     }
-    const svc = services.find((s) => s.id === manualServiceId);
+    const selectedManualSvcs = services.filter((s) => manualServiceIds.includes(s.id));
     const barb = barbers.find((b) => b.id === manualBarberId);
-    if (!svc || !barb || !manualDate || !manualTime) {
-      toast.error("Selecione serviço, profissional, data e horário.");
+    if (selectedManualSvcs.length === 0 || !barb || !manualDate || !manualTime) {
+      toast.error("Selecione pelo menos 1 serviço, profissional, data e horário.");
       return;
     }
+    const totalPrice = selectedManualSvcs.reduce((acc, s) => acc + s.price, 0);
+    const totalDuration = selectedManualSvcs.reduce((acc, s) => acc + s.duration, 0);
     setSavingManualApt(true);
     try {
       await addAppointment(
@@ -712,19 +715,20 @@ function AdminDashboard() {
           clientId: `c_${cleanPhone}`,
           clientName: manualClientName.trim(),
           clientPhone: cleanPhone,
-          serviceId: svc.id,
-          serviceName: svc.name,
-          price: svc.price,
+          serviceId: selectedManualSvcs.map((s) => s.id).join(","),
+          serviceName: selectedManualSvcs.map((s) => s.name).join(" + "),
+          price: totalPrice,
           barberId: barb.id,
           barberName: barb.name,
           date: manualDate,
           time: manualTime,
         },
-        svc.duration
+        totalDuration
       );
       setShowManualAptForm(false);
       setManualClientName("");
       setManualClientPhone("");
+      setManualServiceIds([]);
       setManualTime("");
       await loadAllData();
     } catch (err: any) {
@@ -1202,7 +1206,7 @@ function AdminDashboard() {
                       type="button"
                       onClick={() => {
                         const activeSvcs = services.filter((s) => s.isActive !== false);
-                        setManualServiceId(activeSvcs[0]?.id || "");
+                        setManualServiceIds(activeSvcs[0]?.id ? [activeSvcs[0].id] : []);
                         setManualBarberId(barbers[0]?.id || "");
                         setManualDate(todayStr || getLocalTodayStr());
                         setManualTime("");
@@ -1285,25 +1289,49 @@ function AdminDashboard() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                    <div>
-                      <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">Serviço</label>
-                      <select
-                        required
-                        value={manualServiceId}
-                        onChange={(e) => {
-                          setManualServiceId(e.target.value);
-                          setManualTime("");
-                        }}
-                        className="w-full rounded-xl bg-zinc-950 mt-1.5 px-3 py-3 text-xs text-white ring-2 ring-pink-500/50 focus:ring-pink-400 focus:outline-none"
-                      >
-                        {services.filter((s) => s.isActive !== false).map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name} ({formatPrice(s.price)} • {s.duration}min)
-                          </option>
-                        ))}
-                      </select>
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">
+                        Serviços (selecione 1 ou mais)
+                      </label>
+                      {manualServiceIds.length > 0 && (() => {
+                        const sel = services.filter((s) => manualServiceIds.includes(s.id));
+                        const totalVal = sel.reduce((a, s) => a + s.price, 0);
+                        const totalDur = sel.reduce((a, s) => a + s.duration, 0);
+                        return (
+                          <span className="text-[10px] font-bold text-amber-400">
+                            {sel.length} selecionado(s) • {totalDur}min • {formatPrice(totalVal)}
+                          </span>
+                        );
+                      })()}
                     </div>
+                    <div className="flex flex-wrap gap-2">
+                      {services.filter((s) => s.isActive !== false).map((s) => {
+                        const active = manualServiceIds.includes(s.id);
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => {
+                              setManualTime("");
+                              setManualServiceIds((prev) =>
+                                prev.includes(s.id) ? prev.filter((id) => id !== s.id) : [...prev, s.id]
+                              );
+                            }}
+                            className={`px-3 py-2 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
+                              active
+                                ? "bg-pink-600 text-white border-pink-500 shadow"
+                                : "bg-zinc-950 text-zinc-300 border-zinc-800 hover:border-pink-500/40"
+                            }`}
+                          >
+                            {s.name} ({formatPrice(s.price)} • {s.duration}min)
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div>
                       <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">Profissional</label>
                       <select
@@ -1346,7 +1374,8 @@ function AdminDashboard() {
                         <option value="">Selecione...</option>
                         {(() => {
                           const barb = barbers.find((b) => b.id === manualBarberId);
-                          const svc = services.find((s) => s.id === manualServiceId);
+                          const selectedSvcs = services.filter((s) => manualServiceIds.includes(s.id));
+                          const newDuration = selectedSvcs.reduce((acc, s) => acc + s.duration, 0) || 30;
                           const hours = (barb?.workHours && barb.workHours.length > 0 ? barb.workHours : DEFAULT_WORK_HOURS).filter(
                             (h) => h >= (barb?.startTime || "06:00") && h <= (barb?.endTime || "22:00")
                           );
@@ -1356,12 +1385,12 @@ function AdminDashboard() {
                               barberId: a.barberId,
                               date: a.date,
                               time: a.time,
-                              duration: services.find((s) => s.id === a.serviceId || s.name === a.serviceName)?.duration || 30,
+                              duration: resolveServicesDuration(a.serviceId, a.serviceName, services),
                             }));
                           return hours.map((h) => {
                             const free = isSlotAvailable({
                               slotTime: h,
-                              serviceDuration: svc?.duration || 30,
+                              serviceDuration: newDuration,
                               barberId: manualBarberId,
                               date: manualDate,
                               occupiedSlots: dayOccupied,

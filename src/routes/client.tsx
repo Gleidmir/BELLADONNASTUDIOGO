@@ -470,8 +470,25 @@ function BookingFlow({ clientPhone, clientName, shopProfile, onSessionUpdate, on
   const [occupiedSlots, setOccupiedSlots] = useState<OccupiedSlot[]>([]);
   const [loading, setLoading] = useState(true);
   
-  // Selections
-  const [selectedService, setSelectedService] = useState<Service | null>(null);
+  // Selections (permite marcar 1 ou mais serviços no mesmo agendamento)
+  const [selectedServices, setSelectedServices] = useState<Service[]>([]);
+  const selectedService: Service | null =
+    selectedServices.length > 0
+      ? {
+          id: selectedServices.map((s) => s.id).join(","),
+          name: selectedServices.map((s) => s.name).join(" + "),
+          price: selectedServices.reduce((acc, s) => acc + s.price, 0),
+          duration: selectedServices.reduce((acc, s) => acc + s.duration, 0),
+        }
+      : null;
+
+  const toggleServiceSelection = (svc: Service) => {
+    setSelectedTime("");
+    setSelectedServices((prev) =>
+      prev.some((s) => s.id === svc.id) ? prev.filter((s) => s.id !== svc.id) : [...prev, svc]
+    );
+  };
+
   const [selectedBarber, setSelectedBarber] = useState<Barber | null>(null);
   const [selectedDate, setSelectedDate] = useState<string>(""); // YYYY-MM-DD
   const [selectedTime, setSelectedTime] = useState<string>(""); // HH:MM
@@ -692,7 +709,7 @@ function BookingFlow({ clientPhone, clientName, shopProfile, onSessionUpdate, on
   };
 
   const handleReset = () => {
-    setSelectedService(null);
+    setSelectedServices([]);
     setSelectedBarber(null);
     setSelectedDate("");
     setSelectedTime("");
@@ -767,39 +784,73 @@ function BookingFlow({ clientPhone, clientName, shopProfile, onSessionUpdate, on
       {/* STEP 1: SERVICE SELECTION */}
       {step === "service" && (
         <div className="animate-in fade-in slide-in-from-right-4 duration-300">
-          <h2 className="text-sm font-bold text-zinc-300 mb-3 px-1 uppercase tracking-wider">Serviços</h2>
-          <div className="space-y-2 max-h-[60vh] overflow-y-auto pr-1">
-            {services.map((svc) => (
-              <button
-                key={svc.id}
-                onClick={() => {
-                  setSelectedService(svc);
-                  setStep("barber");
-                }}
-                className="w-full flex items-center justify-between bg-zinc-900/40 hover:bg-zinc-900/70 border border-zinc-800/60 hover:border-amber-500/30 rounded-2xl p-4 text-left transition-all group active:scale-[0.99] hover:scale-[1.01] hover:shadow-lg hover:shadow-amber-500/5"
-              >
-                <div className="flex items-center gap-3">
-                  <ShopCircleLogo profile={shopProfile} />
-                  <div>
-                    <h3 className="text-sm font-bold text-white group-hover:text-amber-400 transition-colors leading-tight">
-                      {svc.name}
-                    </h3>
-                    <div className="flex items-center gap-1 text-[11px] text-zinc-400 mt-1">
-                      <Clock className="h-3.5 w-3.5" />
-                      <span>{formatDuration(svc.duration)}</span>
+          <div className="flex items-baseline justify-between mb-3 px-1 gap-2">
+            <h2 className="text-sm font-bold text-zinc-300 uppercase tracking-wider">Serviços</h2>
+            <span className="text-[10px] text-zinc-400">Toque em 1 ou mais para agendar juntos</span>
+          </div>
+          <div className="space-y-2 max-h-[55vh] overflow-y-auto pr-1">
+            {services.map((svc) => {
+              const isSelected = selectedServices.some((s) => s.id === svc.id);
+              return (
+                <button
+                  key={svc.id}
+                  type="button"
+                  onClick={() => toggleServiceSelection(svc)}
+                  className={`w-full flex items-center justify-between rounded-2xl p-4 text-left transition-all group active:scale-[0.99] hover:scale-[1.01] border ${
+                    isSelected
+                      ? "bg-amber-500/15 border-amber-500/60 shadow-lg shadow-amber-500/10"
+                      : "bg-zinc-900/40 hover:bg-zinc-900/70 border-zinc-800/60 hover:border-amber-500/30"
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <ShopCircleLogo profile={shopProfile} />
+                    <div>
+                      <h3 className={`text-sm font-bold transition-colors leading-tight ${
+                        isSelected ? "text-amber-300" : "text-white group-hover:text-amber-400"
+                      }`}>
+                        {svc.name}
+                      </h3>
+                      <div className="flex items-center gap-1 text-[11px] text-zinc-400 mt-1">
+                        <Clock className="h-3.5 w-3.5" />
+                        <span>{formatDuration(svc.duration)}</span>
+                      </div>
+                      <p className="text-[12px] font-extrabold text-sky-400 mt-1">
+                        {formatPrice(svc.price)}
+                      </p>
                     </div>
-                    <p className="text-[12px] font-extrabold text-sky-400 mt-1">
-                      {formatPrice(svc.price)}
-                    </p>
                   </div>
-                </div>
-                <ChevronRight className="h-5 w-5 text-zinc-600 group-hover:text-amber-400 transition-colors" />
-              </button>
-            ))}
+                  {isSelected ? (
+                    <CheckCircle2 className="h-5 w-5 text-amber-400 shrink-0" />
+                  ) : (
+                    <ChevronRight className="h-5 w-5 text-zinc-600 group-hover:text-amber-400 transition-colors shrink-0" />
+                  )}
+                </button>
+              );
+            })}
             {services.length === 0 && (
               <p className="text-center text-xs text-zinc-600 py-8">Nenhum serviço cadastrado.</p>
             )}
           </div>
+
+          {selectedService && (
+            <div className="mt-4 rounded-2xl bg-zinc-900/90 border border-amber-500/30 p-3.5 flex items-center justify-between gap-3 shadow-xl">
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-pink-400">
+                  {selectedServices.length} {selectedServices.length === 1 ? "serviço selecionado" : "serviços selecionados"}
+                </p>
+                <p className="text-xs font-extrabold text-white truncate">
+                  {formatDuration(selectedService.duration)} • <span className="text-sky-400">{formatPrice(selectedService.price)}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStep("barber")}
+                className="shrink-0 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 px-4 py-2.5 text-xs font-black transition-all active:scale-95 cursor-pointer flex items-center gap-1"
+              >
+                Continuar <ChevronRight className="h-4 w-4" />
+              </button>
+            </div>
+          )}
         </div>
       )}
 

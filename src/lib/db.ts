@@ -91,6 +91,34 @@ export const timeToMinutes = (time: string): number => {
   return h * 60 + m;
 };
 
+export const resolveServicesDuration = (
+  serviceId: string,
+  serviceName: string,
+  services: Service[]
+): number => {
+  const ids = (serviceId || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (ids.length > 0) {
+    const sumById = services
+      .filter((s) => ids.includes(s.id))
+      .reduce((acc, s) => acc + (Number(s.duration) || 0), 0);
+    if (sumById > 0) return sumById;
+  }
+  const names = (serviceName || "")
+    .split(" + ")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (names.length > 0) {
+    const sumByName = services
+      .filter((s) => names.includes(s.name))
+      .reduce((acc, s) => acc + (Number(s.duration) || 0), 0);
+    if (sumByName > 0) return sumByName;
+  }
+  return 30;
+};
+
 export const isSlotAvailable = (params: {
   slotTime: string;
   serviceDuration: number;
@@ -862,15 +890,12 @@ export const getOccupiedSlotsForBooking = async (date?: string): Promise<Occupie
   const [apts, services] = await Promise.all([getAppointments(), getServices()]);
   return apts
     .filter((a) => a.status !== "cancelled" && (!date || a.date === date))
-    .map((a) => {
-      const svc = services.find((s) => s.id === a.serviceId || s.name === a.serviceName);
-      return {
-        barberId: a.barberId,
-        date: a.date,
-        time: a.time,
-        duration: svc?.duration || 30,
-      };
-    });
+    .map((a) => ({
+      barberId: a.barberId,
+      date: a.date,
+      time: a.time,
+      duration: resolveServicesDuration(a.serviceId, a.serviceName, services),
+    }));
 };
 
 export const getClientAppointments = async (clientPhone: string): Promise<Appointment[]> => {
@@ -930,8 +955,7 @@ export const addAppointment = async (
   ]);
   const resolvedDuration =
     serviceDuration ||
-    services.find((s) => s.id === appointment.serviceId || s.name === appointment.serviceName)?.duration ||
-    30;
+    resolveServicesDuration(appointment.serviceId, appointment.serviceName, services);
 
   if (
     !isSlotAvailable({

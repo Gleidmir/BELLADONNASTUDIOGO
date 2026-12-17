@@ -405,11 +405,13 @@ BEGIN
     a."time",
     COALESCE(
       (
-        SELECT s.duration
+        SELECT SUM(s.duration)::INTEGER
         FROM public.services s
         WHERE s.tenant_id = a.tenant_id
-          AND (s.id = a.service_id OR s.name = a.service_name)
-        LIMIT 1
+          AND (
+            s.id = ANY(string_to_array(a.service_id, ','))
+            OR s.name = a.service_name
+          )
       ),
       30
     ) AS duration
