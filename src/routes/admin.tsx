@@ -53,6 +53,7 @@ import {
   updateAppointmentStatus,
   addAppointment,
   isSlotAvailable,
+  findClientConflict,
   resolveServicesDuration,
   sanitizeSlug,
   addService,
@@ -1388,6 +1389,10 @@ function AdminDashboard() {
                               time: a.time,
                               duration: resolveServicesDuration(a.serviceId, a.serviceName, services),
                             }));
+                          const cleanManualPhone = manualClientPhone.replace(/\D/g, "");
+                          const clientApts = cleanManualPhone.length >= 10
+                            ? appointments.filter((a) => a.clientPhone === cleanManualPhone)
+                            : [];
                           return hours.map((h) => {
                             const free = isSlotAvailable({
                               slotTime: h,
@@ -1396,9 +1401,19 @@ function AdminDashboard() {
                               date: manualDate,
                               occupiedSlots: dayOccupied,
                             });
+                            const clientConflict = free && clientApts.length > 0
+                              ? findClientConflict({
+                                  slotTime: h,
+                                  serviceDuration: newDuration,
+                                  date: manualDate,
+                                  clientAppointments: clientApts,
+                                  services,
+                                })
+                              : undefined;
+                            const blocked = !free || Boolean(clientConflict);
                             return (
-                              <option key={h} value={h} disabled={!free}>
-                                {h} {!free ? "(Ocupado)" : ""}
+                              <option key={h} value={h} disabled={blocked}>
+                                {h} {!free ? "(Ocupado)" : clientConflict ? `(Cliente já tem com ${clientConflict.barberName})` : ""}
                               </option>
                             );
                           });

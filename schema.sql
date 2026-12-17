@@ -535,6 +535,69 @@ SET search_path = public;
 
 GRANT EXECUTE ON FUNCTION public.upsert_client_public(TEXT, TEXT, TEXT, TEXT, TEXT) TO anon, authenticated;
 
+-- Impede conflito de horário no banco (mesma profissional OU mesmo cliente em outro profissional)
+CREATE OR REPLACE FUNCTION public.prevent_double_booking()
+RETURNS TRIGGER
+AS $$
+DECLARE
+  new_start INTEGER;
+  new_dur INTEGER;
+  new_end INTEGER;
+  clean_new_phone TEXT;
+  rec RECORD;
+  ex_start INTEGER;
+  ex_dur INTEGER;
+  ex_end INTEGER;
+BEGIN
+  IF NEW.status = 'cancelled' THEN
+    RETURN NEW;
+  END IF;
+
+  new_start := (split_part(NEW."time", ':', 1)::INTEGER * 60) + split_part(NEW."time", ':', 2)::INTEGER;
+  SELECT COALESCE(SUM(s.duration)::INTEGER, 30) INTO new_dur
+  FROM public.services s
+  WHERE s.tenant_id = NEW.tenant_id
+    AND (s.id = ANY(string_to_array(NEW.service_id, ',')) OR s.name = NEW.service_name);
+  new_end := new_start + GREATEST(15, COALESCE(new_dur, 30));
+  clean_new_phone := regexp_replace(COALESCE(NEW.client_phone, ''), '\D', '', 'g');
+
+  FOR rec IN
+    SELECT a.id, a.barber_id, a.barber_name, a."time", a.service_id, a.service_name, a.status, a.client_phone
+    FROM public.appointments a
+    WHERE a.tenant_id = NEW.tenant_id
+      AND a.date = NEW.date
+      AND a.status <> 'cancelled'
+      AND a.id <> NEW.id
+  LOOP
+    ex_start := (split_part(rec."time", ':', 1)::INTEGER * 60) + split_part(rec."time", ':', 2)::INTEGER;
+    SELECT COALESCE(SUM(s.duration)::INTEGER, 30) INTO ex_dur
+    FROM public.services s
+    WHERE s.tenant_id = NEW.tenant_id
+      AND (s.id = ANY(string_to_array(rec.service_id, ',')) OR s.name = rec.service_name);
+    ex_end := ex_start + GREATEST(15, COALESCE(ex_dur, 30));
+
+    IF new_start < ex_end AND new_end > ex_start THEN
+      IF rec.barber_id = NEW.barber_id THEN
+        RAISE EXCEPTION 'Este horário conflita com outro agendamento já existente para esta profissional!' USING ERRCODE = 'P0001';
+      ELSIF rec.status = 'pending' AND clean_new_phone <> '' AND regexp_replace(COALESCE(rec.client_phone, ''), '\D', '', 'g') = clean_new_phone THEN
+        RAISE EXCEPTION 'Você já possui um agendamento às % com % neste horário!', rec."time", rec.barber_name USING ERRCODE = 'P0001';
+      END IF;
+    END IF;
+  END LOOP;
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public;
+
+REVOKE EXECUTE ON FUNCTION public.prevent_double_booking() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS trg_prevent_double_booking ON public.appointments;
+CREATE TRIGGER trg_prevent_double_booking
+  BEFORE INSERT ON public.appointments
+  FOR EACH ROW EXECUTE FUNCTION public.prevent_double_booking();
+
 
 
 

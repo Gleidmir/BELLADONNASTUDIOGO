@@ -27,6 +27,7 @@ import {
   addAppointment,
   getOccupiedSlotsForBooking,
   isSlotAvailable,
+  findClientConflict,
   getClientAppointments,
   cancelClientAppointment,
   deleteClientAppointments,
@@ -473,6 +474,7 @@ function BookingFlow({ clientPhone, clientName, shopProfile, onSessionUpdate, on
   const [services, setServices] = useState<Service[]>([]);
   const [barbers, setBarbers] = useState<Barber[]>([]);
   const [occupiedSlots, setOccupiedSlots] = useState<OccupiedSlot[]>([]);
+  const [clientAppointments, setClientAppointments] = useState<Appointment[]>([]);
   const [loading, setLoading] = useState(true);
   
   // Selections (permite marcar 1 ou mais serviços no mesmo agendamento)
@@ -530,20 +532,25 @@ function BookingFlow({ clientPhone, clientName, shopProfile, onSessionUpdate, on
     loadData();
   }, []);
 
-  // Load occupied slots dynamically when date or barber changes
+  // Load occupied slots AND this client's existing bookings when date or barber changes
   useEffect(() => {
     if (step === "datetime" && selectedDate) {
       const loadSlots = async () => {
         try {
-          const slots = await getOccupiedSlotsForBooking(selectedDate);
+          const activePhone = customClientPhone || clientPhone;
+          const [slots, myApts] = await Promise.all([
+            getOccupiedSlotsForBooking(selectedDate),
+            activePhone ? getClientAppointments(activePhone) : Promise.resolve([]),
+          ]);
           setOccupiedSlots(slots);
+          setClientAppointments(myApts);
         } catch (e) {
           console.error(e);
         }
       };
       loadSlots();
     }
-  }, [step, selectedDate, selectedBarber]);
+  }, [step, selectedDate, selectedBarber, customClientPhone, clientPhone]);
 
   // Generate days slider based on selected month offset
   useEffect(() => {
@@ -632,15 +639,25 @@ function BookingFlow({ clientPhone, clientName, shopProfile, onSessionUpdate, on
     "22:00"
   ];
 
-  const checkTimeOccupied = (time: string): boolean => {
-    if (!selectedDate || !selectedBarber) return false;
-    return !isSlotAvailable({
+  const getSlotBlockReason = (time: string): { blocked: boolean; clientConflict?: Appointment } => {
+    if (!selectedDate || !selectedBarber) return { blocked: false };
+    const barberFree = isSlotAvailable({
       slotTime: time,
       serviceDuration: selectedService?.duration || 30,
       barberId: selectedBarber.id,
       date: selectedDate,
       occupiedSlots,
     });
+    if (!barberFree) return { blocked: true };
+
+    const conflict = findClientConflict({
+      slotTime: time,
+      serviceDuration: selectedService?.duration || 30,
+      date: selectedDate,
+      clientAppointments,
+      services,
+    });
+    return conflict ? { blocked: true, clientConflict: conflict } : { blocked: false };
   };
 
   // Formata o número do WhatsApp (garante código do país e limpa caracteres)
@@ -1025,11 +1042,16 @@ function BookingFlow({ clientPhone, clientName, shopProfile, onSessionUpdate, on
                 }
 
                 return activeSlots.map((time) => {
-                  const isOccupied = checkTimeOccupied(time);
+                  const { blocked: isOccupied, clientConflict } = getSlotBlockReason(time);
                   return (
                     <button
                       key={time}
                       disabled={isOccupied}
+                      title={
+                        clientConflict
+                          ? `Você já tem agendamento às ${clientConflict.time} com ${clientConflict.barberName}`
+                          : undefined
+                      }
                       onClick={() => setSelectedTime(time)}
                       className={`py-2 text-center text-[10px] font-black rounded-lg transition-all border hover:scale-[1.02] ${
                         selectedTime === time
@@ -1045,6 +1067,11 @@ function BookingFlow({ clientPhone, clientName, shopProfile, onSessionUpdate, on
                 });
               })()}
             </div>
+            {clientAppointments.some((a) => a.date === selectedDate && a.status === "pending") && (
+              <p className="mt-2.5 text-[10px] text-amber-400/90 font-semibold">
+                Horários em que você já possui agendamento com outro profissional neste dia ficam bloqueados automaticamente.
+              </p>
+            )}
           </div>
 
           {/* Buttons */}

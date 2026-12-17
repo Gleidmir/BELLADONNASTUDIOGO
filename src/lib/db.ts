@@ -119,6 +119,17 @@ export const resolveServicesDuration = (
   return 30;
 };
 
+export const hasTimeOverlap = (
+  startA: number,
+  durationA: number,
+  startB: number,
+  durationB: number
+): boolean => {
+  const endA = startA + Math.max(15, durationA || 30);
+  const endB = startB + Math.max(15, durationB || 30);
+  return startA < endB && endA > startB;
+};
+
 export const isSlotAvailable = (params: {
   slotTime: string;
   serviceDuration: number;
@@ -128,13 +139,27 @@ export const isSlotAvailable = (params: {
 }): boolean => {
   const { slotTime, serviceDuration, barberId, date, occupiedSlots } = params;
   const newStart = timeToMinutes(slotTime);
-  const newEnd = newStart + Math.max(15, serviceDuration || 30);
 
   return !occupiedSlots.some((slot) => {
     if (slot.barberId !== barberId || slot.date !== date) return false;
-    const existingStart = timeToMinutes(slot.time);
-    const existingEnd = existingStart + Math.max(15, slot.duration || 30);
-    return newStart < existingEnd && newEnd > existingStart;
+    return hasTimeOverlap(newStart, serviceDuration, timeToMinutes(slot.time), slot.duration);
+  });
+};
+
+export const findClientConflict = (params: {
+  slotTime: string;
+  serviceDuration: number;
+  date: string;
+  clientAppointments: Appointment[];
+  services: Service[];
+}): Appointment | undefined => {
+  const { slotTime, serviceDuration, date, clientAppointments, services } = params;
+  const newStart = timeToMinutes(slotTime);
+
+  return clientAppointments.find((apt) => {
+    if (apt.status !== "pending" || apt.date !== date) return false;
+    const existingDuration = resolveServicesDuration(apt.serviceId, apt.serviceName, services);
+    return hasTimeOverlap(newStart, serviceDuration, timeToMinutes(apt.time), existingDuration);
   });
 };
 
@@ -353,7 +378,7 @@ export const getServices = async (): Promise<Service[]> => {
         .eq("tenant_id", tenantId)
         .order("name", { ascending: true });
       if (error) throw error;
-      
+
       // Se for um novo tenant e não houver nenhum serviço cadastrado no Supabase,
       // popula com os serviços padrões do sistema de forma segura contra concorrência
       if (data && data.length === 0) {
@@ -376,11 +401,11 @@ export const getServices = async (): Promise<Service[]> => {
             is_active: s.isActive,
             tenant_id: tenantId
           }));
-          
+
           const { error: insertError } = await supabase
             .from("services")
             .insert(servicesToInsert);
-            
+
           if (insertError) throw insertError;
           return servicesToInsert;
         })();
@@ -392,7 +417,7 @@ export const getServices = async (): Promise<Service[]> => {
           isSeedingServices = null;
         }
       }
-      
+
       return (data || []).map(mapServiceFromDB);
     } catch (e) {
       console.warn("Erro ao buscar serviços no Supabase, usando localStorage:", e);
@@ -502,7 +527,7 @@ export const getBarbers = async (): Promise<Barber[]> => {
         .select("*")
         .eq("tenant_id", tenantId);
       if (error) throw error;
-      
+
       // Se for um novo tenant e não houver nenhum barbeiro cadastrado no Supabase,
       // popula com os barbeiros padrões do sistema de forma segura contra concorrência
       if (data && data.length === 0) {
@@ -527,11 +552,11 @@ export const getBarbers = async (): Promise<Barber[]> => {
             blocked_dates: JSON.stringify(b.blockedDates),
             tenant_id: tenantId
           }));
-          
+
           const { error: insertError } = await supabase
             .from("barbers")
             .insert(barbersToInsert);
-            
+
           if (insertError) throw insertError;
           return barbersToInsert;
         })();
@@ -543,7 +568,7 @@ export const getBarbers = async (): Promise<Barber[]> => {
           isSeedingBarbers = null;
         }
       }
-      
+
       if (data && data.length > 0) {
         return data.map(mapBarberFromDB);
       }
@@ -637,7 +662,7 @@ export const updateBarber = async (updatedBarber: Barber): Promise<void> => {
         })
         .eq("id", updatedBarber.id)
         .eq("tenant_id", tenantId);
-        
+
       if (error) {
         if (error.message?.includes("work_hours") || error.code === "P0002" || error.code === "42703") {
           console.warn("work_hours column not found. Updating without it...");
@@ -691,7 +716,7 @@ export const deleteBarber = async (id: string): Promise<void> => {
       supabase.storage
         .from("clinic-logos")
         .remove([`avatars/avatar_${safeTenant}_${safeBarber}.webp`, `avatars/avatar_${safeTenant}_${safeBarber}.png`])
-        .catch(() => {});
+        .catch(() => { });
       toast.success("Profissional removida do Supabase!");
       return;
     } catch (e) {
@@ -901,12 +926,14 @@ export const getOccupiedSlotsForBooking = async (date?: string): Promise<Occupie
 };
 
 export const getClientAppointments = async (clientPhone: string): Promise<Appointment[]> => {
+  const cleanPhone = (clientPhone || "").replace(/\D/g, "");
+  if (!cleanPhone) return [];
   const tenantId = getCurrentTenantId();
   if (isSupabaseConfigured) {
     try {
       const { data, error } = await supabase.rpc("get_client_appointments", {
         target_tenant_id: tenantId,
-        target_phone: clientPhone,
+        target_phone: cleanPhone,
       });
       if (!error && Array.isArray(data)) {
         return data.map(mapAppointmentFromDB);
@@ -920,7 +947,7 @@ export const getClientAppointments = async (clientPhone: string): Promise<Appoin
   }
 
   const all = await getAppointments();
-  return all.filter((a) => a.clientPhone === clientPhone);
+  return all.filter((a) => a.clientPhone === cleanPhone);
 };
 
 export const cancelClientAppointment = async (id: string, clientPhone: string): Promise<void> => {
@@ -950,32 +977,49 @@ export const addAppointment = async (
   appointment: Omit<Appointment, "id" | "createdAt" | "status">,
   serviceDuration?: number
 ): Promise<Appointment> => {
-  // Verifica conflito de horário considerando a duração real do serviço
-  const [occupiedSlots, services] = await Promise.all([
-    getOccupiedSlotsForBooking(appointment.date),
-    serviceDuration ? Promise.resolve([]) : getServices(),
+  const cleanPhone = (appointment.clientPhone || "").replace(/\D/g, "");
+  const normalizedAppointment = { ...appointment, clientPhone: cleanPhone || appointment.clientPhone };
+
+  // Verifica conflito com a profissional E com outro agendamento do mesmo cliente no mesmo horário
+  const [occupiedSlots, clientApts, services] = await Promise.all([
+    getOccupiedSlotsForBooking(normalizedAppointment.date),
+    getClientAppointments(normalizedAppointment.clientPhone),
+    getServices(),
   ]);
   const resolvedDuration =
     serviceDuration ||
-    resolveServicesDuration(appointment.serviceId, appointment.serviceName, services);
+    resolveServicesDuration(normalizedAppointment.serviceId, normalizedAppointment.serviceName, services);
 
   if (
     !isSlotAvailable({
-      slotTime: appointment.time,
+      slotTime: normalizedAppointment.time,
       serviceDuration: resolvedDuration,
-      barberId: appointment.barberId,
-      date: appointment.date,
+      barberId: normalizedAppointment.barberId,
+      date: normalizedAppointment.date,
       occupiedSlots,
     })
   ) {
     throw new Error("Este horário conflita com outro agendamento já existente para esta profissional!");
   }
 
+  const clientConflict = findClientConflict({
+    slotTime: normalizedAppointment.time,
+    serviceDuration: resolvedDuration,
+    date: normalizedAppointment.date,
+    clientAppointments: clientApts,
+    services,
+  });
+  if (clientConflict) {
+    throw new Error(
+      `Você já possui um agendamento às ${clientConflict.time} com ${clientConflict.barberName} neste horário! Escolha outro horário.`
+    );
+  }
+
   // Register client
-  await addClient(appointment.clientName, appointment.clientPhone);
+  await addClient(normalizedAppointment.clientName, normalizedAppointment.clientPhone);
 
   const newApt: Appointment = {
-    ...appointment,
+    ...normalizedAppointment,
     id: `apt_${Date.now()}`,
     status: "pending",
     createdAt: new Date().toISOString(),
@@ -1004,7 +1048,10 @@ export const addAppointment = async (
       toast.success("Agendamento efetuado no Supabase!");
       triggerWhatsAppNotification(newApt);
       return newApt;
-    } catch (e) {
+    } catch (e: any) {
+      if (e?.code === "P0001") {
+        throw new Error(e?.message || "Conflito de horário para este agendamento.");
+      }
       console.warn("Erro ao adicionar agendamento no Supabase, salvando localmente:", e);
     }
   }
@@ -1081,7 +1128,7 @@ export const updateAppointmentStatus = async (
         .eq("id", id)
         .eq("tenant_id", tenantId);
       if (error) throw error;
-      
+
       if (status === "completed") {
         toast.success("Agendamento concluído no Supabase!");
       } else if (status === "cancelled") {
@@ -1212,7 +1259,7 @@ export const getTenantConfig = (): TenantConfig => {
     return { registeredAt: new Date().toISOString(), subscriptionStatus: "expired" };
   }
   const tenantId = getCurrentTenantId();
-  
+
   if (tenantId === "gleidmircristino@hotmail.com") {
     return {
       registeredAt: new Date().toISOString(),
@@ -1223,7 +1270,7 @@ export const getTenantConfig = (): TenantConfig => {
   }
 
   const key = `mbg_tenant_config_${tenantId}`;
-  
+
   // Tenta carregar do localStorage
   const stored = window.localStorage.getItem(key);
   let config: TenantConfig | null = null;
@@ -1365,7 +1412,7 @@ export const activateSubscription = async (code: string): Promise<boolean> => {
     if (currentExpiry > now) {
       baseDate = currentExpiry;
     }
-  } 
+  }
   // Se estiver no período de testes (trial) e restar tempo, soma ao tempo restante do trial
   else if (config.subscriptionStatus === "trial" && config.registeredAt) {
     const regDate = new Date(config.registeredAt);
@@ -1629,7 +1676,7 @@ export const getBarberShopProfile = async (tenantOrSlug: string): Promise<Barber
                   isRecreated = true;
                 }
               }
-            } catch (e) {}
+            } catch (e) { }
           }
 
           if (isRecreated) {
@@ -1648,7 +1695,7 @@ export const getBarberShopProfile = async (tenantOrSlug: string): Promise<Barber
                 if (localSession && localSession.role === "client") {
                   window.localStorage.removeItem("mbg_session");
                 }
-              } catch (e) {}
+              } catch (e) { }
             }
           }
 
