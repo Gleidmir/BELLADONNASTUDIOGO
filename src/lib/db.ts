@@ -59,12 +59,69 @@ export interface Appointment {
 export interface BarberShopProfile {
   tenantId: string;
   name: string;
+  slug?: string;
   logoUrl?: string;
   createdAt?: string;
   subscriptionPlan?: "mensal" | "trimestral" | "semestral" | "anual" | "master";
   subscriptionStatus?: "trial" | "active" | "expired";
   subscriptionExpiresAt?: string;
 }
+
+export interface OccupiedSlot {
+  barberId: string;
+  date: string;
+  time: string;
+  duration: number;
+}
+
+export const sanitizeSlug = (raw: string): string =>
+  raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+
+export const timeToMinutes = (time: string): number => {
+  const [hStr, mStr] = (time || "00:00").split(":");
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (Number.isNaN(h) || Number.isNaN(m)) return 0;
+  return h * 60 + m;
+};
+
+export const isSlotAvailable = (params: {
+  slotTime: string;
+  serviceDuration: number;
+  barberId: string;
+  date: string;
+  occupiedSlots: OccupiedSlot[];
+}): boolean => {
+  const { slotTime, serviceDuration, barberId, date, occupiedSlots } = params;
+  const newStart = timeToMinutes(slotTime);
+  const newEnd = newStart + Math.max(15, serviceDuration || 30);
+
+  return !occupiedSlots.some((slot) => {
+    if (slot.barberId !== barberId || slot.date !== date) return false;
+    const existingStart = timeToMinutes(slot.time);
+    const existingEnd = existingStart + Math.max(15, slot.duration || 30);
+    return newStart < existingEnd && newEnd > existingStart;
+  });
+};
+
+const isMissingDbFeatureError = (err: any): boolean => {
+  const code = String(err?.code || "");
+  const msg = String(err?.message || "").toLowerCase();
+  return (
+    code === "42883" ||
+    code === "42703" ||
+    code === "PGRST202" ||
+    msg.includes("does not exist") ||
+    msg.includes("could not find the function") ||
+    msg.includes("column")
+  );
+};
 
 const isServer = typeof window === "undefined";
 
@@ -473,8 +530,8 @@ export const getBarbers = async (): Promise<Barber[]> => {
 export const addBarber = async (barber: Omit<Barber, "id"> & { id?: string }): Promise<Barber> => {
   const currentBarbers = await getBarbers();
   if (currentBarbers.length >= 5) {
-    toast.error("Limite máximo de 5 barbeiros atingido.");
-    throw new Error("Limite de 5 barbeiros atingido.");
+    toast.error("Limite máximo de 5 profissionais atingido.");
+    throw new Error("Limite de 5 profissionais atingido.");
   }
 
   const newBarber: Barber = {
@@ -517,10 +574,10 @@ export const addBarber = async (barber: Omit<Barber, "id"> & { id?: string }): P
           throw error;
         }
       }
-      toast.success("Barbeiro adicionado ao Supabase!");
+      toast.success("Profissional adicionada no Supabase!");
       return newBarber;
     } catch (e) {
-      console.error("Erro ao adicionar barbeiro no Supabase:", e);
+      console.error("Erro ao adicionar profissional no Supabase:", e);
       toast.error("Erro ao salvar no banco online, salvando local...");
     }
   }
@@ -528,7 +585,7 @@ export const addBarber = async (barber: Omit<Barber, "id"> & { id?: string }): P
   const barbers = await getBarbers();
   barbers.push(newBarber);
   setStorageItem("mbg_barbers", barbers);
-  toast.success("Barbeiro adicionado localmente!");
+  toast.success("Profissional adicionada localmente!");
   return newBarber;
 };
 
@@ -572,10 +629,10 @@ export const updateBarber = async (updatedBarber: Barber): Promise<void> => {
           throw error;
         }
       }
-      toast.success("Barbeiro atualizado no Supabase!");
+      toast.success("Profissional atualizada no Supabase!");
       return;
     } catch (e) {
-      console.error("Erro ao atualizar barbeiro no Supabase:", e);
+      console.error("Erro ao atualizar profissional no Supabase:", e);
     }
   }
 
@@ -584,7 +641,7 @@ export const updateBarber = async (updatedBarber: Barber): Promise<void> => {
   if (index !== -1) {
     barbers[index] = updatedBarber;
     setStorageItem("mbg_barbers", barbers);
-    toast.success("Barbeiro atualizado localmente!");
+    toast.success("Profissional atualizada localmente!");
   }
 };
 
@@ -605,17 +662,17 @@ export const deleteBarber = async (id: string): Promise<void> => {
         .from("clinic-logos")
         .remove([`avatars/avatar_${safeTenant}_${safeBarber}.webp`, `avatars/avatar_${safeTenant}_${safeBarber}.png`])
         .catch(() => {});
-      toast.success("Barbeiro removido do Supabase!");
+      toast.success("Profissional removida do Supabase!");
       return;
     } catch (e) {
-      console.error("Erro ao excluir barbeiro no Supabase:", e);
+      console.error("Erro ao excluir profissional no Supabase:", e);
     }
   }
 
   const barbers = await getBarbers();
   const filtered = barbers.filter((b) => b.id !== id);
   setStorageItem("mbg_barbers", filtered);
-  toast.success("Barbeiro removido localmente!");
+  toast.success("Profissional removida localmente!");
 };
 
 // --- CLIENTS ---
@@ -649,7 +706,22 @@ export const addClient = async (name: string, phone: string, email?: string): Pr
 
   if (isSupabaseConfigured) {
     try {
-      // Check if client exists
+      const { data: rpcClient, error: rpcError } = await supabase.rpc("upsert_client_public", {
+        target_id: newClient.id,
+        target_tenant_id: tenantId,
+        target_name: newClient.name,
+        target_phone: newClient.phone,
+        target_email: newClient.email || null,
+      });
+      if (!rpcError && rpcClient) {
+        const row = Array.isArray(rpcClient) ? rpcClient[0] : rpcClient;
+        if (row) return mapClientFromDB(row);
+      }
+      if (rpcError && !isMissingDbFeatureError(rpcError)) {
+        throw rpcError;
+      }
+
+      // Fallback caso a função RPC ainda não tenha sido criada no Supabase
       const { data: existing } = await supabase
         .from("clients")
         .select("*")
@@ -762,21 +834,115 @@ export const getAppointments = async (): Promise<Appointment[]> => {
   return getStorageItem<Appointment[]>("mbg_appointments", []);
 };
 
-export const addAppointment = async (
-  appointment: Omit<Appointment, "id" | "createdAt" | "status">
-): Promise<Appointment> => {
-  // Check if client already has a pending/active booking at the same date and time
-  const appointments = await getAppointments();
-  const duplicate = appointments.find(
-    (a) =>
-      a.clientPhone === appointment.clientPhone &&
-      a.date === appointment.date &&
-      a.time === appointment.time &&
-      a.status === "pending"
-  );
+export const getOccupiedSlotsForBooking = async (date?: string): Promise<OccupiedSlot[]> => {
+  const tenantId = getCurrentTenantId();
+  if (isSupabaseConfigured) {
+    try {
+      const { data, error } = await supabase.rpc("get_public_occupied_slots", {
+        target_tenant_id: tenantId,
+        target_date: date || null,
+      });
+      if (!error && Array.isArray(data)) {
+        return data.map((row: any) => ({
+          barberId: row.barber_id,
+          date: row.date,
+          time: row.time,
+          duration: Number(row.duration) || 30,
+        }));
+      }
+      if (error && !isMissingDbFeatureError(error)) {
+        console.warn("Erro ao buscar horários ocupados via RPC:", error);
+      }
+    } catch (e) {
+      console.warn("Fallback para leitura direta de horários ocupados:", e);
+    }
+  }
 
-  if (duplicate) {
-    throw new Error("Você já possui um agendamento pendente neste mesmo dia e horário!");
+  // Fallback local ou enquanto a RPC não existir no Supabase
+  const [apts, services] = await Promise.all([getAppointments(), getServices()]);
+  return apts
+    .filter((a) => a.status !== "cancelled" && (!date || a.date === date))
+    .map((a) => {
+      const svc = services.find((s) => s.id === a.serviceId || s.name === a.serviceName);
+      return {
+        barberId: a.barberId,
+        date: a.date,
+        time: a.time,
+        duration: svc?.duration || 30,
+      };
+    });
+};
+
+export const getClientAppointments = async (clientPhone: string): Promise<Appointment[]> => {
+  const tenantId = getCurrentTenantId();
+  if (isSupabaseConfigured) {
+    try {
+      const { data, error } = await supabase.rpc("get_client_appointments", {
+        target_tenant_id: tenantId,
+        target_phone: clientPhone,
+      });
+      if (!error && Array.isArray(data)) {
+        return data.map(mapAppointmentFromDB);
+      }
+      if (error && !isMissingDbFeatureError(error)) {
+        throw error;
+      }
+    } catch (e) {
+      console.warn("Fallback para getAppointments ao consultar agendamentos do cliente:", e);
+    }
+  }
+
+  const all = await getAppointments();
+  return all.filter((a) => a.clientPhone === clientPhone);
+};
+
+export const cancelClientAppointment = async (id: string, clientPhone: string): Promise<void> => {
+  const tenantId = getCurrentTenantId();
+  if (isSupabaseConfigured) {
+    try {
+      const { error } = await supabase.rpc("cancel_client_appointment", {
+        target_tenant_id: tenantId,
+        target_phone: clientPhone,
+        target_apt_id: id,
+      });
+      if (!error) {
+        toast.error("Agendamento cancelado no Supabase.");
+        return;
+      }
+      if (!isMissingDbFeatureError(error)) {
+        throw error;
+      }
+    } catch (e) {
+      console.warn("Fallback para cancelamento direto:", e);
+    }
+  }
+  await updateAppointmentStatus(id, "cancelled");
+};
+
+export const addAppointment = async (
+  appointment: Omit<Appointment, "id" | "createdAt" | "status">,
+  serviceDuration?: number
+): Promise<Appointment> => {
+  // Verifica conflito de horário considerando a duração real do serviço
+  const [occupiedSlots, services] = await Promise.all([
+    getOccupiedSlotsForBooking(appointment.date),
+    serviceDuration ? Promise.resolve([]) : getServices(),
+  ]);
+  const resolvedDuration =
+    serviceDuration ||
+    services.find((s) => s.id === appointment.serviceId || s.name === appointment.serviceName)?.duration ||
+    30;
+
+  if (
+    !isSlotAvailable({
+      slotTime: appointment.time,
+      serviceDuration: resolvedDuration,
+      barberId: appointment.barberId,
+      date: appointment.date,
+      occupiedSlots,
+    })
+  ) {
+    throw new Error("Este horário conflita com outro agendamento já existente para esta profissional!");
   }
 
   // Register client
@@ -965,6 +1131,18 @@ export const deleteClientAppointments = async (clientPhone: string): Promise<voi
   if (isSupabaseConfigured) {
     try {
       const tenantId = getCurrentTenantId();
+      const { error: rpcError } = await supabase.rpc("delete_client_appointments_by_phone", {
+        target_tenant_id: tenantId,
+        target_phone: clientPhone,
+      });
+      if (!rpcError) {
+        toast.success("Histórico limpo no Supabase!");
+        return;
+      }
+      if (!isMissingDbFeatureError(rpcError)) {
+        throw rpcError;
+      }
+
       const { error } = await supabase
         .from("appointments")
         .delete()
@@ -1329,31 +1507,68 @@ export const getDashboardStats = async (
   };
 };
 
-// --- BARBER SHOP PROFILE ---
-export const getBarberShopProfile = async (tenantId: string): Promise<BarberShopProfile | null> => {
+// --- SALON PROFILE ---
+export const getBarberShopProfile = async (tenantOrSlug: string): Promise<BarberShopProfile | null> => {
+  const cleanLookup = (tenantOrSlug || "").trim();
+  if (!cleanLookup) return null;
+
   if (isSupabaseConfigured) {
     try {
-      let { data, error } = await supabase
-        .from("barber_shops")
-        .select("*")
-        .eq("tenant_id", tenantId)
-        .maybeSingle();
-      
+      let data: any = null;
+      let error: any = null;
+
+      if (cleanLookup.includes("@") || cleanLookup === "default") {
+        const res = await supabase
+          .from("barber_shops")
+          .select("*")
+          .eq("tenant_id", cleanLookup)
+          .maybeSingle();
+        data = res.data;
+        error = res.error;
+      } else {
+        // Primeiro tenta buscar pelo link amigável (slug); se a coluna slug ainda não existir, faz fallback
+        const slugRes = await supabase
+          .from("barber_shops")
+          .select("*")
+          .eq("slug", cleanLookup.toLowerCase())
+          .maybeSingle();
+        if (slugRes.error && isMissingDbFeatureError(slugRes.error)) {
+          const fallbackRes = await supabase
+            .from("barber_shops")
+            .select("*")
+            .eq("tenant_id", cleanLookup)
+            .maybeSingle();
+          data = fallbackRes.data;
+          error = fallbackRes.error;
+        } else if (!slugRes.data && !slugRes.error) {
+          const fallbackRes = await supabase
+            .from("barber_shops")
+            .select("*")
+            .eq("tenant_id", cleanLookup)
+            .maybeSingle();
+          data = fallbackRes.data;
+          error = fallbackRes.error;
+        } else {
+          data = slugRes.data;
+          error = slugRes.error;
+        }
+      }
+
       if (error) throw error;
-      
-      if (!data && tenantId === "gleidmircristino@hotmail.com") {
+
+      if (!data && cleanLookup === "gleidmircristino@hotmail.com") {
         try {
           const { data: inserted, error: insertError } = await supabase
             .from("barber_shops")
             .insert({
-              tenant_id: tenantId,
+              tenant_id: cleanLookup,
               name: "BellaDonna Studio GO",
               subscription_plan: "master",
               subscription_status: "active",
             })
             .select()
             .maybeSingle();
-          
+
           if (!insertError && inserted) {
             data = inserted;
           }
@@ -1361,15 +1576,17 @@ export const getBarberShopProfile = async (tenantId: string): Promise<BarberShop
           console.error("Erro ao criar perfil master no Supabase:", e);
         }
       }
-      
+
       if (data) {
+        const tenantId = data.tenant_id;
         const prof: BarberShopProfile = {
-          tenantId: data.tenant_id,
+          tenantId,
           name: data.name,
+          slug: data.slug || undefined,
           logoUrl: data.logo_url || undefined,
           createdAt: data.created_at,
-          subscriptionPlan: data.tenant_id === "gleidmircristino@hotmail.com" ? "master" : (data.subscription_plan || "mensal"),
-          subscriptionStatus: data.tenant_id === "gleidmircristino@hotmail.com" ? "active" : (data.subscription_status || "expired"),
+          subscriptionPlan: tenantId === "gleidmircristino@hotmail.com" ? "master" : (data.subscription_plan || "mensal"),
+          subscriptionStatus: tenantId === "gleidmircristino@hotmail.com" ? "active" : (data.subscription_status || "expired"),
           subscriptionExpiresAt: data.subscription_expires_at || undefined,
         };
         if (!isServer) {
@@ -1397,7 +1614,7 @@ export const getBarberShopProfile = async (tenantId: string): Promise<BarberShop
             window.localStorage.removeItem(`mbg_services_${tenantId}`);
             window.localStorage.removeItem(`mbg_clients_${tenantId}`);
             window.localStorage.removeItem(`mbg_appointments_${tenantId}`);
-            
+
             const localSessionStr = window.localStorage.getItem("mbg_session");
             if (localSessionStr) {
               try {
@@ -1410,11 +1627,14 @@ export const getBarberShopProfile = async (tenantId: string): Promise<BarberShop
           }
 
           window.localStorage.setItem(`mbg_profile_${tenantId}`, JSON.stringify(prof));
-          
+          if (cleanLookup !== tenantId) {
+            window.localStorage.setItem(`mbg_profile_${cleanLookup}`, JSON.stringify(prof));
+          }
+
           const updatedConfig: TenantConfig = {
             registeredAt: data.created_at || new Date().toISOString(),
-            subscriptionPlan: data.tenant_id === "gleidmircristino@hotmail.com" ? "master" : (data.subscription_plan || undefined),
-            subscriptionStatus: data.tenant_id === "gleidmircristino@hotmail.com" ? "active" : (data.subscription_status || "expired"),
+            subscriptionPlan: tenantId === "gleidmircristino@hotmail.com" ? "master" : (data.subscription_plan || undefined),
+            subscriptionStatus: tenantId === "gleidmircristino@hotmail.com" ? "active" : (data.subscription_status || "expired"),
             subscriptionExpiresAt: data.subscription_expires_at || undefined,
           };
           window.localStorage.setItem(configKey, JSON.stringify(updatedConfig));
@@ -1423,27 +1643,27 @@ export const getBarberShopProfile = async (tenantId: string): Promise<BarberShop
       } else {
         // Se foi excluído do servidor, limpa as chaves locais associadas a esse tenant
         if (!isServer) {
-          window.localStorage.removeItem(`mbg_profile_${tenantId}`);
-          window.localStorage.removeItem(`mbg_tenant_config_${tenantId}`);
-          window.localStorage.removeItem(`mbg_barbers_${tenantId}`);
-          window.localStorage.removeItem(`mbg_services_${tenantId}`);
-          window.localStorage.removeItem(`mbg_clients_${tenantId}`);
-          window.localStorage.removeItem(`mbg_appointments_${tenantId}`);
+          window.localStorage.removeItem(`mbg_profile_${cleanLookup}`);
+          window.localStorage.removeItem(`mbg_tenant_config_${cleanLookup}`);
+          window.localStorage.removeItem(`mbg_barbers_${cleanLookup}`);
+          window.localStorage.removeItem(`mbg_services_${cleanLookup}`);
+          window.localStorage.removeItem(`mbg_clients_${cleanLookup}`);
+          window.localStorage.removeItem(`mbg_appointments_${cleanLookup}`);
         }
       }
       return null;
     } catch (e) {
-      console.warn("Erro ao buscar perfil da barbearia no Supabase:", e);
+      console.warn("Erro ao buscar perfil do salão no Supabase:", e);
     }
   }
 
   // Fallback local
   if (!isServer) {
-    const stored = window.localStorage.getItem(`mbg_profile_${tenantId}`);
+    const stored = window.localStorage.getItem(`mbg_profile_${cleanLookup}`);
     if (stored) {
       try {
         const prof = JSON.parse(stored) as BarberShopProfile;
-        if (tenantId === "gleidmircristino@hotmail.com") {
+        if (prof.tenantId === "gleidmircristino@hotmail.com" || cleanLookup === "gleidmircristino@hotmail.com") {
           prof.subscriptionPlan = "master";
           prof.subscriptionStatus = "active";
         }
@@ -1453,14 +1673,14 @@ export const getBarberShopProfile = async (tenantId: string): Promise<BarberShop
       }
     }
 
-    if (tenantId === "gleidmircristino@hotmail.com") {
+    if (cleanLookup === "gleidmircristino@hotmail.com") {
       const prof: BarberShopProfile = {
-        tenantId,
+        tenantId: cleanLookup,
         name: "BellaDonna Studio GO",
         subscriptionPlan: "master",
         subscriptionStatus: "active",
       };
-      window.localStorage.setItem(`mbg_profile_${tenantId}`, JSON.stringify(prof));
+      window.localStorage.setItem(`mbg_profile_${cleanLookup}`, JSON.stringify(prof));
       return prof;
     }
   }
@@ -1468,18 +1688,49 @@ export const getBarberShopProfile = async (tenantId: string): Promise<BarberShop
 };
 
 export const updateBarberShopProfile = async (profile: BarberShopProfile): Promise<void> => {
+  const cleanSlug = profile.slug ? sanitizeSlug(profile.slug) : undefined;
+  const normalizedProfile: BarberShopProfile = {
+    ...profile,
+    slug: cleanSlug || undefined,
+  };
+
   if (isSupabaseConfigured) {
     try {
       const { error } = await supabase
         .from("barber_shops")
         .upsert({
-          tenant_id: profile.tenantId,
-          name: profile.name,
-          logo_url: profile.logoUrl || null,
+          tenant_id: normalizedProfile.tenantId,
+          name: normalizedProfile.name,
+          slug: normalizedProfile.slug || null,
+          logo_url: normalizedProfile.logoUrl || null,
         });
 
-      if (error) throw error;
-      toast.success("Perfil da barbearia atualizado no servidor!");
+      if (error) {
+        if (error.code === "23505") {
+          toast.error("Esse link amigável já está em uso por outro salão. Escolha outro nome.");
+          throw error;
+        }
+        if (isMissingDbFeatureError(error)) {
+          // Coluna slug ainda não criada no Supabase: salva sem slug para não travar o perfil
+          const { error: fallbackError } = await supabase
+            .from("barber_shops")
+            .upsert({
+              tenant_id: normalizedProfile.tenantId,
+              name: normalizedProfile.name,
+              logo_url: normalizedProfile.logoUrl || null,
+            });
+          if (fallbackError) throw fallbackError;
+          if (normalizedProfile.slug) {
+            toast.warning("Perfil salvo, mas rode a atualização SQL no Supabase para ativar o link amigável.");
+          } else {
+            toast.success("Perfil do salão atualizado no servidor!");
+          }
+        } else {
+          throw error;
+        }
+      } else {
+        toast.success("Perfil do salão atualizado no servidor!");
+      }
     } catch (e) {
       console.error("Erro ao salvar perfil no Supabase:", e);
       toast.error("Erro ao salvar no servidor, atualizando localmente...");
@@ -1488,8 +1739,11 @@ export const updateBarberShopProfile = async (profile: BarberShopProfile): Promi
 
   // Sempre salva localmente como fallback/sincronização
   if (!isServer) {
-    window.localStorage.setItem(`mbg_profile_${profile.tenantId}`, JSON.stringify(profile));
-    toast.success("Perfil da barbearia atualizado localmente!");
+    window.localStorage.setItem(`mbg_profile_${normalizedProfile.tenantId}`, JSON.stringify(normalizedProfile));
+    if (normalizedProfile.slug) {
+      window.localStorage.setItem(`mbg_profile_${normalizedProfile.slug}`, JSON.stringify(normalizedProfile));
+    }
+    toast.success("Perfil do salão atualizado localmente!");
   }
 };
 
@@ -1505,6 +1759,7 @@ export const getAllBarberShops = async (): Promise<BarberShopProfile[]> => {
       return (data || []).map((d: any) => ({
         tenantId: d.tenant_id,
         name: d.name,
+        slug: d.slug || undefined,
         logoUrl: d.logo_url || undefined,
         createdAt: d.created_at,
         subscriptionPlan: d.subscription_plan || "mensal",
@@ -1512,7 +1767,7 @@ export const getAllBarberShops = async (): Promise<BarberShopProfile[]> => {
         subscriptionExpiresAt: d.subscription_expires_at || undefined,
       }));
     } catch (e) {
-      console.error("Erro ao buscar todas as barbearias:", e);
+      console.error("Erro ao buscar todos os salões:", e);
       return [];
     }
   }
@@ -1536,7 +1791,7 @@ export const updateBarberShopSubscription = async (
         })
         .eq("tenant_id", tenantId);
       if (error) throw error;
-      toast.success("Assinatura da barbearia atualizada com sucesso!");
+      toast.success("Assinatura do salão atualizada com sucesso!");
       return true;
     } catch (e) {
       console.error("Erro ao atualizar assinatura no Supabase:", e);
@@ -1554,11 +1809,11 @@ export const deleteBarberShop = async (tenantId: string): Promise<boolean> => {
         target_tenant_id: tenantId,
       });
       if (error) throw error;
-      toast.success("Barbearia e todos os dados associados foram excluídos com sucesso!");
+      toast.success("Salão e todos os dados associados foram excluídos com sucesso!");
       return true;
     } catch (e) {
-      console.error("Erro ao excluir barbearia:", e);
-      toast.error("Erro ao excluir barbearia no servidor.");
+      console.error("Erro ao excluir salão:", e);
+      toast.error("Erro ao excluir salão no servidor.");
       return false;
     }
   }

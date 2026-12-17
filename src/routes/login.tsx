@@ -106,13 +106,22 @@ function LoginPage() {
         setActiveTab("admin");
         window.localStorage.removeItem("mbg_client_tenant");
       } else {
-        const tenant = params.get("t") || params.get("barberia") || loaderTenant;
+        const tenant = params.get("t") || params.get("barberia") || params.get("clinica") || loaderTenant;
         if (tenant) {
-          window.localStorage.setItem("mbg_client_tenant", tenant);
           setIsClientOnly(true);
           setActiveTab("client");
-          if (!loaderProfile) {
-            getBarberShopProfile(tenant).then(setShopProfile);
+          if (loaderProfile) {
+            window.localStorage.setItem("mbg_client_tenant", loaderProfile.tenantId);
+          } else {
+            if (tenant.includes("@")) {
+              window.localStorage.setItem("mbg_client_tenant", tenant);
+            }
+            getBarberShopProfile(tenant).then((prof) => {
+              if (prof?.tenantId) {
+                window.localStorage.setItem("mbg_client_tenant", prof.tenantId);
+              }
+              setShopProfile(prof);
+            });
           }
         } else {
           setIsClientOnly(false);
@@ -128,9 +137,9 @@ function LoginPage() {
       if (isSupabaseConfigured) {
         const { data: { session } } = await supabase.auth.getSession();
 
-        // Só redireciona para o admin se não for um link direto de cliente (t ou barberia)
+        // Só redireciona para o admin se não for um link direto de cliente (t, barberia ou clinica)
         const params = new URLSearchParams(window.location.search);
-        const isClientLink = params.get("t") || params.get("barberia");
+        const isClientLink = params.get("t") || params.get("barberia") || params.get("clinica");
 
         if (session && !isClientLink) {
           setCurrentUser({
@@ -179,6 +188,9 @@ function LoginPage() {
 
     setLoading(true);
     setTimeout(async () => {
+      if (typeof window !== "undefined" && shopProfile?.tenantId) {
+        window.localStorage.setItem("mbg_client_tenant", shopProfile.tenantId);
+      }
       // Add or find client in database
       const client = await addClient(clientName, clientPhone);
 

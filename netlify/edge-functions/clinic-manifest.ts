@@ -47,13 +47,21 @@ export default async (request: Request, context: Context) => {
   if (tenantParam) {
     try {
       const encodedTenant = encodeURIComponent(tenantParam);
-      const endpoint = `${SUPABASE_URL}/rest/v1/barber_shops?select=name,logo_url,tenant_id&or=(tenant_id.eq.${encodedTenant},tenant_id.like.${encodedTenant}@*)&limit=1`;
-      const res = await fetch(endpoint, {
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-        },
-      });
+      const encodedSlug = encodeURIComponent(tenantParam.toLowerCase());
+      const headers = {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+      };
+      let res = await fetch(
+        `${SUPABASE_URL}/rest/v1/barber_shops?select=name,logo_url,tenant_id&or=(tenant_id.eq.${encodedTenant},slug.eq.${encodedSlug},tenant_id.like.${encodedTenant}@*)&limit=1`,
+        { headers }
+      );
+      if (!res.ok) {
+        res = await fetch(
+          `${SUPABASE_URL}/rest/v1/barber_shops?select=name,logo_url,tenant_id&or=(tenant_id.eq.${encodedTenant},tenant_id.like.${encodedTenant}@*)&limit=1`,
+          { headers }
+        );
+      }
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data) && data.length > 0) {

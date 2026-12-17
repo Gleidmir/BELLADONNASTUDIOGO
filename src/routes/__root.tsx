@@ -160,9 +160,19 @@ function RootComponent() {
   useEffect(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
-      const tenant = params.get("t") || params.get("barberia");
+      const tenant = params.get("t") || params.get("barberia") || params.get("clinica");
       if (tenant) {
-        window.localStorage.setItem("mbg_client_tenant", tenant);
+        const cached = window.localStorage.getItem(`mbg_profile_${tenant}`);
+        if (cached) {
+          try {
+            const prof = JSON.parse(cached);
+            if (prof?.tenantId) {
+              window.localStorage.setItem("mbg_client_tenant", prof.tenantId);
+            }
+          } catch {}
+        } else if (tenant.includes("@")) {
+          window.localStorage.setItem("mbg_client_tenant", tenant);
+        }
       }
     }
     initDB();

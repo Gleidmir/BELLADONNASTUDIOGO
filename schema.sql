@@ -64,13 +64,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS clients_tenant_phone_idx ON public.clients (te
 
 -- Habilitar RLS para Clientes (Leitura/escrita controlada por tenant)
 ALTER TABLE public.clients ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Permitir leitura de clientes" ON public.clients FOR SELECT 
-    USING (
-        (auth.role() = 'authenticated' AND tenant_id = (auth.jwt() ->> 'email'::text))
-        OR
-        (auth.role() = 'anon')
-    );
+DROP POLICY IF EXISTS "Permitir leitura de clientes" ON public.clients;
+CREATE POLICY "Permitir leitura de clientes" ON public.clients FOR SELECT TO authenticated
+    USING (tenant_id = (auth.jwt() ->> 'email'::text));
+DROP POLICY IF EXISTS "Permitir inserção de clientes" ON public.clients;
 CREATE POLICY "Permitir inserção de clientes" ON public.clients FOR INSERT WITH CHECK (tenant_id IS NOT NULL);
+DROP POLICY IF EXISTS "Gerenciamento total de clientes por admins" ON public.clients;
 CREATE POLICY "Gerenciamento total de clientes por admins" ON public.clients FOR ALL TO authenticated 
     USING (tenant_id = (auth.jwt() ->> 'email'::text))
     WITH CHECK (tenant_id = (auth.jwt() ->> 'email'::text));
@@ -93,25 +92,22 @@ CREATE TABLE IF NOT EXISTS public.appointments (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- Habilitar RLS para Agendamentos (Controle refinado por tenant e cliente)
+-- Habilitar RLS para Agendamentos (Controle refinado por tenant e RPCs públicas para cliente)
 ALTER TABLE public.appointments ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "Permitir criar agendamentos" ON public.appointments;
 CREATE POLICY "Permitir criar agendamentos" ON public.appointments FOR INSERT WITH CHECK (tenant_id IS NOT NULL);
-CREATE POLICY "Permitir leitura de agendamentos" ON public.appointments FOR SELECT 
-    USING (
-        (auth.role() = 'authenticated' AND tenant_id = (auth.jwt() ->> 'email'::text))
-        OR
-        (auth.role() = 'anon')
-    );
+DROP POLICY IF EXISTS "Permitir leitura de agendamentos" ON public.appointments;
+CREATE POLICY "Permitir leitura de agendamentos" ON public.appointments FOR SELECT TO authenticated
+    USING (tenant_id = (auth.jwt() ->> 'email'::text));
+DROP POLICY IF EXISTS "Permitir atualização de agendamentos por admins" ON public.appointments;
 CREATE POLICY "Permitir atualização de agendamentos por admins" ON public.appointments FOR UPDATE TO authenticated 
     USING (tenant_id = (auth.jwt() ->> 'email'::text))
     WITH CHECK (tenant_id = (auth.jwt() ->> 'email'::text));
-CREATE POLICY "Permitir cancelamento pelo próprio cliente" ON public.appointments FOR UPDATE TO anon 
-    USING (status = 'pending')
-    WITH CHECK (status = 'cancelled');
+DROP POLICY IF EXISTS "Permitir cancelamento pelo próprio cliente" ON public.appointments;
+DROP POLICY IF EXISTS "Permitir exclusão de agendamentos por admins" ON public.appointments;
 CREATE POLICY "Permitir exclusão de agendamentos por admins" ON public.appointments FOR DELETE TO authenticated 
     USING (tenant_id = (auth.jwt() ->> 'email'::text));
-CREATE POLICY "Permitir exclusão pelo próprio cliente" ON public.appointments FOR DELETE TO anon 
-    USING (client_phone IS NOT NULL);
+DROP POLICY IF EXISTS "Permitir exclusão pelo próprio cliente" ON public.appointments;
 
 
 -- ====================================================
@@ -145,16 +141,22 @@ INSERT INTO public.services (id, name, price, duration, is_active) VALUES
 ON CONFLICT (id) DO NOTHING;
 
 
--- 5. Tabela de Perfis de Barbearias (Tenant Profiles)
+-- 5. Tabela de Perfis de Salões (Tenant Profiles)
 CREATE TABLE IF NOT EXISTS public.barber_shops (
     tenant_id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
+    slug TEXT,
     logo_url TEXT,
     subscription_plan TEXT DEFAULT 'mensal',
     subscription_status TEXT DEFAULT 'expired',
     subscription_expires_at TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
+
+ALTER TABLE public.barber_shops ADD COLUMN IF NOT EXISTS slug TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS barber_shops_slug_unique_idx
+  ON public.barber_shops (lower(slug))
+  WHERE slug IS NOT NULL AND slug <> '';
 
 -- Habilitar RLS para Perfis de Barbearias (Leitura pública, escrita autenticada pelo respectivo admin)
 ALTER TABLE public.barber_shops ENABLE ROW LEVEL SECURITY;
@@ -234,7 +236,7 @@ BEGIN
   INSERT INTO public.barber_shops (tenant_id, name, subscription_status, subscription_plan)
   VALUES (
     NEW.email,
-    UPPER(SPLIT_PART(NEW.email, '@', 1)) || ' BARBEARIA',
+    UPPER(SPLIT_PART(NEW.email, '@', 1)) || ' SALÃO',
     'expired',
     'mensal'
   )
@@ -378,6 +380,159 @@ USING (
     OR (auth.jwt() ->> 'email') = 'gleidmircristino@hotmail.com'
   )
 );
+
+
+-- ====================================================
+-- 7. FUNÇÕES RPC SEGURAS PARA CLIENTE (PRIVACIDADE RLS)
+-- ====================================================
+-- Retorna apenas os horários ocupados (sem nomes ou telefones de outros clientes)
+CREATE OR REPLACE FUNCTION public.get_public_occupied_slots(
+  target_tenant_id TEXT,
+  target_date DATE DEFAULT NULL
+)
+RETURNS TABLE (
+  barber_id TEXT,
+  date DATE,
+  "time" TEXT,
+  duration INTEGER
+)
+AS $$
+BEGIN
+  RETURN QUERY
+  SELECT
+    a.barber_id,
+    a.date,
+    a."time",
+    COALESCE(
+      (
+        SELECT s.duration
+        FROM public.services s
+        WHERE s.tenant_id = a.tenant_id
+          AND (s.id = a.service_id OR s.name = a.service_name)
+        LIMIT 1
+      ),
+      30
+    ) AS duration
+  FROM public.appointments a
+  WHERE a.tenant_id = target_tenant_id
+    AND a.status <> 'cancelled'
+    AND (target_date IS NULL OR a.date = target_date);
+END;
+$$ LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public;
+
+GRANT EXECUTE ON FUNCTION public.get_public_occupied_slots(TEXT, DATE) TO anon, authenticated;
+
+-- Retorna apenas os agendamentos do próprio telefone informado
+CREATE OR REPLACE FUNCTION public.get_client_appointments(
+  target_tenant_id TEXT,
+  target_phone TEXT
+)
+RETURNS SETOF public.appointments
+AS $$
+BEGIN
+  IF COALESCE(TRIM(target_phone), '') = '' THEN
+    RETURN;
+  END IF;
+  RETURN QUERY
+  SELECT *
+  FROM public.appointments
+  WHERE tenant_id = target_tenant_id
+    AND client_phone = target_phone
+  ORDER BY date DESC, "time" DESC;
+END;
+$$ LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public;
+
+GRANT EXECUTE ON FUNCTION public.get_client_appointments(TEXT, TEXT) TO anon, authenticated;
+
+-- Cancela um agendamento pendente apenas se pertencer ao telefone e tenant informados
+CREATE OR REPLACE FUNCTION public.cancel_client_appointment(
+  target_tenant_id TEXT,
+  target_phone TEXT,
+  target_apt_id TEXT
+)
+RETURNS BOOLEAN
+AS $$
+BEGIN
+  IF COALESCE(TRIM(target_phone), '') = '' THEN
+    RETURN FALSE;
+  END IF;
+  UPDATE public.appointments
+  SET status = 'cancelled'
+  WHERE id = target_apt_id
+    AND tenant_id = target_tenant_id
+    AND client_phone = target_phone
+    AND status = 'pending';
+  RETURN FOUND;
+END;
+$$ LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public;
+
+GRANT EXECUTE ON FUNCTION public.cancel_client_appointment(TEXT, TEXT, TEXT) TO anon, authenticated;
+
+-- Limpa histórico (exceto realizados) apenas do telefone e tenant informados
+CREATE OR REPLACE FUNCTION public.delete_client_appointments_by_phone(
+  target_tenant_id TEXT,
+  target_phone TEXT
+)
+RETURNS VOID
+AS $$
+BEGIN
+  IF COALESCE(TRIM(target_phone), '') = '' THEN
+    RETURN;
+  END IF;
+  DELETE FROM public.appointments
+  WHERE tenant_id = target_tenant_id
+    AND client_phone = target_phone
+    AND status <> 'completed';
+END;
+$$ LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public;
+
+GRANT EXECUTE ON FUNCTION public.delete_client_appointments_by_phone(TEXT, TEXT) TO anon, authenticated;
+
+-- Cadastra/recupera cliente sem abrir SELECT público na tabela clients
+CREATE OR REPLACE FUNCTION public.upsert_client_public(
+  target_id TEXT,
+  target_tenant_id TEXT,
+  target_name TEXT,
+  target_phone TEXT,
+  target_email TEXT DEFAULT NULL
+)
+RETURNS SETOF public.clients
+AS $$
+DECLARE
+  existing_row public.clients%ROWTYPE;
+BEGIN
+  SELECT * INTO existing_row
+  FROM public.clients
+  WHERE tenant_id = target_tenant_id
+    AND phone = target_phone
+  LIMIT 1;
+
+  IF FOUND THEN
+    RETURN NEXT existing_row;
+    RETURN;
+  END IF;
+
+  RETURN QUERY
+  INSERT INTO public.clients (id, name, phone, email, registered_at, tenant_id)
+  VALUES (target_id, target_name, target_phone, target_email, timezone('utc'::text, now()), target_tenant_id)
+  ON CONFLICT (tenant_id, phone) DO UPDATE
+    SET name = COALESCE(NULLIF(EXCLUDED.name, ''), public.clients.name)
+  RETURNING *;
+END;
+$$ LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public;
+
+GRANT EXECUTE ON FUNCTION public.upsert_client_public(TEXT, TEXT, TEXT, TEXT, TEXT) TO anon, authenticated;
+
 
 
 

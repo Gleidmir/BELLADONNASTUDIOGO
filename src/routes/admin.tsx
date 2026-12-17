@@ -51,6 +51,9 @@ import {
   getServices,
   getDashboardStats,
   updateAppointmentStatus,
+  addAppointment,
+  isSlotAvailable,
+  sanitizeSlug,
   addService,
   updateService,
   deleteService,
@@ -197,11 +200,22 @@ function AdminDashboard() {
   const [services, setServices] = useState<Service[]>([]);
   const [barbers, setBarbers] = useState<Barber[]>([]);
 
-  // States for Barber Shop Profile
+  // States for Salon Profile
   const [shopProfile, setShopProfile] = useState<BarberShopProfile | null>(null);
   const [shopName, setShopName] = useState("");
+  const [shopSlug, setShopSlug] = useState("");
   const [shopLogoUrl, setShopLogoUrl] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
+
+  // Manual booking form state (Agenda)
+  const [showManualAptForm, setShowManualAptForm] = useState(false);
+  const [manualClientName, setManualClientName] = useState("");
+  const [manualClientPhone, setManualClientPhone] = useState("");
+  const [manualServiceId, setManualServiceId] = useState("");
+  const [manualBarberId, setManualBarberId] = useState("");
+  const [manualDate, setManualDate] = useState("");
+  const [manualTime, setManualTime] = useState("");
+  const [savingManualApt, setSavingManualApt] = useState(false);
 
   // Search filters
   const [clientSearch, setClientSearch] = useState("");
@@ -317,6 +331,7 @@ function AdminDashboard() {
         setShopProfile(prof);
         if (!isSilent) {
           setShopName(prof.name);
+          setShopSlug(prof.slug || "");
           setShopLogoUrl(prof.logoUrl || "");
         }
       }
@@ -677,6 +692,48 @@ function AdminDashboard() {
     return `${mins} min`;
   };
 
+  const handleManualAptSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanPhone = manualClientPhone.replace(/\D/g, "");
+    if (!manualClientName.trim() || cleanPhone.length < 10) {
+      toast.error("Preencha o nome e o celular do cliente (com DDD).");
+      return;
+    }
+    const svc = services.find((s) => s.id === manualServiceId);
+    const barb = barbers.find((b) => b.id === manualBarberId);
+    if (!svc || !barb || !manualDate || !manualTime) {
+      toast.error("Selecione serviço, profissional, data e horário.");
+      return;
+    }
+    setSavingManualApt(true);
+    try {
+      await addAppointment(
+        {
+          clientId: `c_${cleanPhone}`,
+          clientName: manualClientName.trim(),
+          clientPhone: cleanPhone,
+          serviceId: svc.id,
+          serviceName: svc.name,
+          price: svc.price,
+          barberId: barb.id,
+          barberName: barb.name,
+          date: manualDate,
+          time: manualTime,
+        },
+        svc.duration
+      );
+      setShowManualAptForm(false);
+      setManualClientName("");
+      setManualClientPhone("");
+      setManualTime("");
+      await loadAllData();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao criar agendamento manual.");
+    } finally {
+      setSavingManualApt(false);
+    }
+  };
+
   // Filters for client list
   const filteredClients = clients.filter(
     (c) =>
@@ -976,13 +1033,14 @@ function AdminDashboard() {
                     Compartilhe este link com seus clientes nas redes sociais ou WhatsApp para que eles agendem sozinhos:
                   </p>
                   <p className="text-[11px] font-mono text-zinc-300 mt-1 select-all break-all">
-                    {typeof window !== "undefined" ? `${window.location.origin}/client?t=${session?.email || "default"}` : ""}
+                    {typeof window !== "undefined" ? `${window.location.origin}/client?t=${encodeURIComponent(shopProfile?.slug || session?.email || "default")}` : ""}
                   </p>
                 </div>
                 <div className="flex gap-2 w-full md:w-auto shrink-0">
                   <button
                     onClick={() => {
-                      const url = `${window.location.origin}/client?t=${session?.email || "default"}`;
+                      const shareKey = shopProfile?.slug || session?.email || "default";
+                      const url = `${window.location.origin}/client?t=${encodeURIComponent(shareKey)}`;
                       navigator.clipboard.writeText(url);
                       toast.success("Link de agendamento copiado com sucesso!");
                     }}
@@ -993,8 +1051,8 @@ function AdminDashboard() {
                   <a
                     href={`https://wa.me/?text=${encodeURIComponent(
                       shopName
-                        ? `Olá! Agende seu horário no salão ${shopName} online pelo link: ${typeof window !== "undefined" ? window.location.origin : ""}/client?t=${session?.email || "default"}`
-                        : `Olá! Agende seu horário no nosso salão online pelo link: ${typeof window !== "undefined" ? window.location.origin : ""}/client?t=${session?.email || "default"}`
+                        ? `Olá! Agende seu horário no salão ${shopName} online pelo link: ${typeof window !== "undefined" ? window.location.origin : ""}/client?t=${encodeURIComponent(shopProfile?.slug || session?.email || "default")}`
+                        : `Olá! Agende seu horário no nosso salão online pelo link: ${typeof window !== "undefined" ? window.location.origin : ""}/client?t=${encodeURIComponent(shopProfile?.slug || session?.email || "default")}`
                     )}`}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -1116,29 +1174,227 @@ function AdminDashboard() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 glass-card rounded-2xl p-4">
                 <div>
                   <h2 className="text-sm font-bold text-zinc-100 uppercase tracking-wider">Agenda e Atendimentos</h2>
-                  <p className="text-[11px] text-zinc-300 mt-0.5">Gerencie os atendimentos agendados pelos clientes.</p>
+                  <p className="text-[11px] text-zinc-300 mt-0.5">Gerencie os atendimentos agendados ou lance um encaixe manual.</p>
                 </div>
-                
-                {/* Filter Selector */}
-                <div className="flex gap-1.5 rounded-lg bg-zinc-950 p-1 ring-1 ring-zinc-800 self-start sm:self-center">
-                  {[
-                    { id: "all" as const, label: "Todos" },
-                    { id: "pending" as const, label: "Agendados" },
-                    { id: "completed" as const, label: "Realizados" },
-                    { id: "cancelled" as const, label: "Cancelados" },
-                  ].map((f) => (
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Filter Selector */}
+                  <div className="flex gap-1.5 rounded-lg bg-zinc-950 p-1 ring-1 ring-zinc-800">
+                    {[
+                      { id: "all" as const, label: "Todos" },
+                      { id: "pending" as const, label: "Agendados" },
+                      { id: "completed" as const, label: "Realizados" },
+                      { id: "cancelled" as const, label: "Cancelados" },
+                    ].map((f) => (
+                      <button
+                        key={f.id}
+                        onClick={() => setAgendaFilter(f.id)}
+                        className={`rounded px-2.5 py-1.5 text-[10px] font-black transition-all ${
+                          agendaFilter === f.id ? "bg-gold-gradient text-zinc-950 font-bold shadow-md glow-gold-sm" : "text-zinc-400 hover:text-white"
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  {!showManualAptForm && (
                     <button
-                      key={f.id}
-                      onClick={() => setAgendaFilter(f.id)}
-                      className={`rounded px-2.5 py-1.5 text-[10px] font-black transition-all ${
-                        agendaFilter === f.id ? "bg-gold-gradient text-zinc-950 font-bold shadow-md glow-gold-sm" : "text-zinc-400 hover:text-white"
-                      }`}
+                      type="button"
+                      onClick={() => {
+                        const activeSvcs = services.filter((s) => s.isActive !== false);
+                        setManualServiceId(activeSvcs[0]?.id || "");
+                        setManualBarberId(barbers[0]?.id || "");
+                        setManualDate(todayStr || getLocalTodayStr());
+                        setManualTime("");
+                        setShowManualAptForm(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white px-3.5 py-2 text-xs font-bold transition-all shadow shadow-pink-500/10 cursor-pointer"
                     >
-                      {f.label}
+                      <Plus className="h-4 w-4" /> Novo Agendamento
                     </button>
-                  ))}
+                  )}
                 </div>
               </div>
+
+              {/* Manual Booking Form */}
+              {showManualAptForm && (
+                <form
+                  onSubmit={handleManualAptSubmit}
+                  className="glass-card border border-pink-500/20 shadow-lg shadow-pink-500/5 rounded-2xl p-5 space-y-4 animate-in fade-in slide-in-from-top-3 duration-200"
+                >
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-pink-400 flex items-center gap-2">
+                      <Calendar className="h-4 w-4" />
+                      Novo Agendamento Manual (Encaixe)
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setShowManualAptForm(false)}
+                      className="p-1.5 rounded-lg bg-zinc-950 text-zinc-400 hover:text-white cursor-pointer"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  {clients.length > 0 && (
+                    <div>
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Cliente já cadastrado (Opcional)</label>
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          const c = clients.find((item) => item.id === e.target.value);
+                          if (c) {
+                            setManualClientName(c.name);
+                            setManualClientPhone(c.phone);
+                          }
+                        }}
+                        className="w-full rounded-xl bg-zinc-950 mt-1.5 px-3.5 py-2.5 text-xs text-zinc-200 ring-1 ring-zinc-800 focus:ring-pink-400 focus:outline-none"
+                      >
+                        <option value="">Selecionar cliente existente ou preencher abaixo...</option>
+                        {clients.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} ({c.phone})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">Nome do Cliente</label>
+                      <input
+                        type="text"
+                        required
+                        value={manualClientName}
+                        onChange={(e) => setManualClientName(e.target.value)}
+                        placeholder="Ex: Maria Clara"
+                        className="w-full rounded-xl bg-zinc-950 mt-1.5 px-4 py-3 text-xs text-pink-300 placeholder:text-zinc-600 ring-2 ring-pink-500/50 focus:ring-pink-400 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">WhatsApp (com DDD)</label>
+                      <input
+                        type="tel"
+                        required
+                        value={manualClientPhone}
+                        onChange={(e) => setManualClientPhone(e.target.value.replace(/\D/g, ""))}
+                        placeholder="Ex: 62999998888"
+                        className="w-full rounded-xl bg-zinc-950 mt-1.5 px-4 py-3 text-xs text-pink-300 placeholder:text-zinc-600 ring-2 ring-pink-500/50 focus:ring-pink-400 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                    <div>
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">Serviço</label>
+                      <select
+                        required
+                        value={manualServiceId}
+                        onChange={(e) => {
+                          setManualServiceId(e.target.value);
+                          setManualTime("");
+                        }}
+                        className="w-full rounded-xl bg-zinc-950 mt-1.5 px-3 py-3 text-xs text-white ring-2 ring-pink-500/50 focus:ring-pink-400 focus:outline-none"
+                      >
+                        {services.filter((s) => s.isActive !== false).map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name} ({formatPrice(s.price)} • {s.duration}min)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">Profissional</label>
+                      <select
+                        required
+                        value={manualBarberId}
+                        onChange={(e) => {
+                          setManualBarberId(e.target.value);
+                          setManualTime("");
+                        }}
+                        className="w-full rounded-xl bg-zinc-950 mt-1.5 px-3 py-3 text-xs text-white ring-2 ring-pink-500/50 focus:ring-pink-400 focus:outline-none"
+                      >
+                        {barbers.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">Data</label>
+                      <input
+                        type="date"
+                        required
+                        value={manualDate}
+                        onChange={(e) => {
+                          setManualDate(e.target.value);
+                          setManualTime("");
+                        }}
+                        className="w-full rounded-xl bg-zinc-950 mt-1.5 px-3 py-3 text-xs text-white ring-2 ring-pink-500/50 focus:ring-pink-400 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">Horário</label>
+                      <select
+                        required
+                        value={manualTime}
+                        onChange={(e) => setManualTime(e.target.value)}
+                        className="w-full rounded-xl bg-zinc-950 mt-1.5 px-3 py-3 text-xs text-white ring-2 ring-pink-500/50 focus:ring-pink-400 focus:outline-none"
+                      >
+                        <option value="">Selecione...</option>
+                        {(() => {
+                          const barb = barbers.find((b) => b.id === manualBarberId);
+                          const svc = services.find((s) => s.id === manualServiceId);
+                          const hours = (barb?.workHours && barb.workHours.length > 0 ? barb.workHours : DEFAULT_WORK_HOURS).filter(
+                            (h) => h >= (barb?.startTime || "06:00") && h <= (barb?.endTime || "22:00")
+                          );
+                          const dayOccupied = appointments
+                            .filter((a) => a.date === manualDate && a.barberId === manualBarberId && a.status !== "cancelled")
+                            .map((a) => ({
+                              barberId: a.barberId,
+                              date: a.date,
+                              time: a.time,
+                              duration: services.find((s) => s.id === a.serviceId || s.name === a.serviceName)?.duration || 30,
+                            }));
+                          return hours.map((h) => {
+                            const free = isSlotAvailable({
+                              slotTime: h,
+                              serviceDuration: svc?.duration || 30,
+                              barberId: manualBarberId,
+                              date: manualDate,
+                              occupiedSlots: dayOccupied,
+                            });
+                            return (
+                              <option key={h} value={h} disabled={!free}>
+                                {h} {!free ? "(Ocupado)" : ""}
+                              </option>
+                            );
+                          });
+                        })()}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowManualAptForm(false)}
+                      className="rounded-xl border border-zinc-800 bg-zinc-950 px-4 py-2.5 text-xs font-bold text-zinc-400 hover:text-white transition-colors"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingManualApt}
+                      className="rounded-xl bg-pink-600 hover:bg-pink-500 disabled:opacity-50 text-white px-6 py-2.5 text-xs font-bold transition-all shadow cursor-pointer"
+                    >
+                      {savingManualApt ? "Salvando..." : "Confirmar Encaixe"}
+                    </button>
+                  </div>
+                </form>
+              )}
 
               {/* Appointments List */}
               <div className="space-y-3">
@@ -1947,6 +2203,7 @@ function AdminDashboard() {
                         await updateBarberShopProfile({
                           tenantId: tenantEmail,
                           name: shopName,
+                          slug: shopSlug.trim() || undefined,
                           logoUrl: shopLogoUrl.trim() || undefined,
                         });
                         await loadAllData();
@@ -1968,6 +2225,23 @@ function AdminDashboard() {
                         placeholder="Ex: BellaDonna Studio"
                         className="w-full rounded-xl bg-zinc-950/90 px-4 py-3.5 text-sm text-pink-300 placeholder:text-zinc-650 ring-2 ring-pink-500/50 shadow-[0_0_10px_rgba(244,114,182,0.25)] focus:ring-pink-400 focus:outline-none transition-all mt-1.5"
                       />
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">Link Amigável do Salão (Opcional)</label>
+                      <div className="mt-1.5 flex items-center rounded-xl bg-zinc-950/90 ring-2 ring-pink-500/30 focus-within:ring-pink-400 overflow-hidden">
+                        <span className="pl-3.5 pr-1 text-[11px] font-mono text-zinc-500 shrink-0">/client?t=</span>
+                        <input
+                          type="text"
+                          value={shopSlug}
+                          onChange={(e) => setShopSlug(sanitizeSlug(e.target.value))}
+                          placeholder="ex: belladonna-studio"
+                          className="w-full bg-transparent pr-4 py-3 text-xs font-mono text-pink-300 placeholder:text-zinc-600 focus:outline-none"
+                        />
+                      </div>
+                      <p className="text-[10px] text-zinc-400 mt-1">
+                        Quando preenchido, substitui seu e-mail no link enviado aos clientes no WhatsApp (links antigos continuam funcionando).
+                      </p>
                     </div>
 
                     <div>
@@ -1996,6 +2270,7 @@ function AdminDashboard() {
                                       await updateBarberShopProfile({
                                         tenantId: tenantEmail,
                                         name: shopName,
+                                        slug: shopSlug.trim() || undefined,
                                         logoUrl: publicUrl,
                                       });
                                     }

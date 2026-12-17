@@ -25,12 +25,15 @@ import {
   getServices,
   getBarbers,
   addAppointment,
-  getAppointments,
-  updateAppointmentStatus,
+  getOccupiedSlotsForBooking,
+  isSlotAvailable,
+  getClientAppointments,
+  cancelClientAppointment,
   deleteClientAppointments,
   Service,
   Barber,
   Appointment,
+  OccupiedSlot,
   DEFAULT_ADMIN_PHONE,
   resetLocalDB,
   getBarberShopProfile,
@@ -144,15 +147,18 @@ function ClientDashboard() {
     let tenant = "";
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
-      tenant = params.get("t") || params.get("barberia") || "";
-      if (tenant) {
+      tenant = params.get("t") || params.get("barberia") || params.get("clinica") || "";
+      if (tenant && tenant.includes("@")) {
         window.localStorage.setItem("mbg_client_tenant", tenant);
-      } else {
+      } else if (!tenant) {
         tenant = window.localStorage.getItem("mbg_client_tenant") || "";
       }
     }
-    // Se o perfil já veio do loader (SSR), não busca de novo; só ajusta sessão/subscription.
+    // Se o perfil já veio do loader (SSR), garante que o tenantId canônico fique salvo no localStorage.
     if (initialProfile) {
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("mbg_client_tenant", initialProfile.tenantId);
+      }
       setShopProfile(initialProfile);
       const check = checkSubscriptionStatus();
       setSubCheck(check);
@@ -160,6 +166,9 @@ function ClientDashboard() {
     } else if (tenant) {
       getBarberShopProfile(tenant)
         .then((prof) => {
+          if (typeof window !== "undefined") {
+            window.localStorage.setItem("mbg_client_tenant", prof?.tenantId || tenant);
+          }
           setShopProfile(prof);
           const check = checkSubscriptionStatus();
           setSubCheck(check);
@@ -203,7 +212,7 @@ function ClientDashboard() {
   const getTenantParam = () => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
-      return params.get("t") || params.get("barberia") || window.localStorage.getItem("mbg_client_tenant") || "";
+      return params.get("t") || params.get("barberia") || params.get("clinica") || window.localStorage.getItem("mbg_client_tenant") || "";
     }
     return "";
   };
@@ -458,7 +467,7 @@ function BookingFlow({ clientPhone, clientName, shopProfile, onSessionUpdate, on
   const [step, setStep] = useState<Step>("service");
   const [services, setServices] = useState<Service[]>([]);
   const [barbers, setBarbers] = useState<Barber[]>([]);
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [occupiedSlots, setOccupiedSlots] = useState<OccupiedSlot[]>([]);
   const [loading, setLoading] = useState(true);
   
   // Selections
@@ -499,18 +508,18 @@ function BookingFlow({ clientPhone, clientName, shopProfile, onSessionUpdate, on
     loadData();
   }, []);
 
-  // Load appointments dynamically when date or barber changes
+  // Load occupied slots dynamically when date or barber changes
   useEffect(() => {
-    if (step === "datetime") {
-      const loadApts = async () => {
+    if (step === "datetime" && selectedDate) {
+      const loadSlots = async () => {
         try {
-          const all = await getAppointments();
-          setAppointments(all);
+          const slots = await getOccupiedSlotsForBooking(selectedDate);
+          setOccupiedSlots(slots);
         } catch (e) {
           console.error(e);
         }
       };
-      loadApts();
+      loadSlots();
     }
   }, [step, selectedDate, selectedBarber]);
 
@@ -601,15 +610,16 @@ function BookingFlow({ clientPhone, clientName, shopProfile, onSessionUpdate, on
     "22:00"
   ];
 
-  // checking booked slots
-  const getOcupiedSlots = (): string[] => {
-    if (!selectedDate || !selectedBarber) return [];
-    return appointments
-      .filter((a) => a.date === selectedDate && a.barberId === selectedBarber.id && a.status !== "cancelled")
-      .map((a) => a.time);
+  const checkTimeOccupied = (time: string): boolean => {
+    if (!selectedDate || !selectedBarber) return false;
+    return !isSlotAvailable({
+      slotTime: time,
+      serviceDuration: selectedService?.duration || 30,
+      barberId: selectedBarber.id,
+      date: selectedDate,
+      occupiedSlots,
+    });
   };
-
-  const occupiedSlots = getOcupiedSlots();
 
   // Formata o número do WhatsApp (garante código do país e limpa caracteres)
   const getBarberWhatsAppLink = () => {
@@ -649,18 +659,21 @@ function BookingFlow({ clientPhone, clientName, shopProfile, onSessionUpdate, on
     setLoading(true);
     try {
       const cleanPhone = customClientPhone.replace(/\D/g, "");
-      await addAppointment({
-        clientId: `c_${cleanPhone}`,
-        clientName: customClientName,
-        clientPhone: cleanPhone,
-        serviceId: selectedService.id,
-        serviceName: selectedService.name,
-        price: selectedService.price,
-        barberId: selectedBarber.id,
-        barberName: selectedBarber.name,
-        date: selectedDate,
-        time: selectedTime,
-      });
+      await addAppointment(
+        {
+          clientId: `c_${cleanPhone}`,
+          clientName: customClientName,
+          clientPhone: cleanPhone,
+          serviceId: selectedService.id,
+          serviceName: selectedService.name,
+          price: selectedService.price,
+          barberId: selectedBarber.id,
+          barberName: selectedBarber.name,
+          date: selectedDate,
+          time: selectedTime,
+        },
+        selectedService.duration
+      );
 
       const newSession = {
         role: "client" as const,
@@ -955,7 +968,7 @@ function BookingFlow({ clientPhone, clientName, shopProfile, onSessionUpdate, on
                 }
 
                 return activeSlots.map((time) => {
-                  const isOccupied = occupiedSlots.includes(time);
+                  const isOccupied = checkTimeOccupied(time);
                   return (
                     <button
                       key={time}
@@ -1184,7 +1197,7 @@ function MyAppointments({ clientPhone, shopProfile }: MyAppointmentsProps) {
     setLoading(true);
     try {
       const [allApts, allBarbers] = await Promise.all([
-        getAppointments(),
+        getClientAppointments(clientPhone),
         getBarbers()
       ]);
       
@@ -1238,7 +1251,7 @@ function MyAppointments({ clientPhone, shopProfile }: MyAppointmentsProps) {
     if (confirm("Tem certeza que deseja cancelar este agendamento?")) {
       setLoading(true);
       try {
-        await updateAppointmentStatus(id, "cancelled");
+        await cancelClientAppointment(id, clientPhone);
         await loadAppointments();
       } catch (e) {
         console.error(e);
