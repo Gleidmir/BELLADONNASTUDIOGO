@@ -1,7 +1,7 @@
 // BellaDonna Studio GO — Service Worker (manual, sem plugin)
 // Registrado APENAS nas páginas /client — não cacheia /admin nem /login.
-const CACHE = "belladonna-client-v1";
-const STATIC_ASSETS = ["/manifest.json", "/og_image.png", "/apple-touch-icon.png", "/logo.jpg"];
+const CACHE = "belladonna-client-v2";
+const STATIC_ASSETS = ["/manifest.json", "/og_image.png?v=6", "/apple-touch-icon.png", "/logo.jpg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

@@ -86,6 +86,11 @@ export const Route = createFileRoute("/client")({
       (tenantPrefix ? `https://belladonnastudiogo.netlify.app/clinics/${tenantPrefix}.png` : null) ||
       (logoUrl && /\.(png|jpe?g)(\?.*)?$/i.test(logoUrl.split("?")[0]) ? logoUrl : null);
 
+    const logoVersion = logoUrl.includes("?v=") ? logoUrl.split("?v=")[1].split("&")[0] : "";
+    const manifestHref = profile
+      ? `/manifest.webmanifest?t=${encodeURIComponent(profile.tenantId)}${logoVersion ? `&v=${encodeURIComponent(logoVersion)}` : ""}`
+      : "/manifest.json";
+
     return {
       meta: [
         { title },
@@ -109,7 +114,7 @@ export const Route = createFileRoute("/client")({
         { rel: "canonical", href: "https://belladonnastudiogo.netlify.app/client" },
         {
           rel: "manifest",
-          href: profile ? `/manifest.webmanifest?t=${encodeURIComponent(profile.tenantId)}` : "/manifest.json",
+          href: manifestHref,
         },
         ...(logoUrl ? [
           { rel: "preload", as: "image", href: mirrorUrl || logoUrl, fetchPriority: "high" },
@@ -461,7 +466,7 @@ interface BookingFlowProps {
   onLogout: () => void;
 }
 
-type Step = "service" | "barber" | "datetime" | "confirm" | "success";
+type Step = "service" | "barber" | "datetime" | "confirm" | "success" | "closed";
 
 function BookingFlow({ clientPhone, clientName, shopProfile, onSessionUpdate, onLogout }: BookingFlowProps) {
   const [step, setStep] = useState<Step>("service");
@@ -726,10 +731,11 @@ function BookingFlow({ clientPhone, clientName, shopProfile, onSessionUpdate, on
       datetime: 2,
       confirm: 3,
       success: 4,
+      closed: 5,
     };
-    
+
     const currentIndex = stepIndexes[step];
-    if (step === "success") return null;
+    if (step === "success" || step === "closed") return null;
 
     return (
       <div className="mb-6">
@@ -1142,7 +1148,22 @@ function BookingFlow({ clientPhone, clientName, shopProfile, onSessionUpdate, on
 
       {/* STEP 5: SUCCESS RECEIPT */}
       {step === "success" && selectedService && selectedBarber && (
-        <div className="text-center py-6 animate-in zoom-in-95 duration-300">
+        <div className="text-center py-6 animate-in zoom-in-95 duration-300 relative">
+          <button
+            type="button"
+            onClick={() => {
+              try {
+                window.close();
+              } catch {}
+              setStep("closed");
+            }}
+            className="absolute right-0 top-2 p-2 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-700 transition-colors cursor-pointer"
+            title="Fechar"
+            aria-label="Fechar"
+          >
+            <X className="h-4 w-4" />
+          </button>
+
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-400 ring-2 ring-emerald-500/20 mb-4 animate-bounce">
             <CheckCircle2 className="h-8 w-8" />
           </div>
@@ -1219,11 +1240,54 @@ function BookingFlow({ clientPhone, clientName, shopProfile, onSessionUpdate, on
           </button>
 
           <button
-            onClick={onLogout}
-            className="w-full rounded-xl bg-red-600 hover:bg-red-500 py-3.5 text-xs font-bold text-white transition-colors active:scale-[0.98]"
+            type="button"
+            onClick={() => {
+              try {
+                window.close();
+              } catch {}
+              setStep("closed");
+            }}
+            className="w-full rounded-xl bg-zinc-900 border border-zinc-700 hover:bg-zinc-800 py-3.5 text-xs font-bold text-white transition-colors active:scale-[0.98] cursor-pointer mb-2 flex items-center justify-center gap-1.5"
           >
-            Sair
+            <X className="h-4 w-4" /> Fechar
           </button>
+
+          <button
+            type="button"
+            onClick={onLogout}
+            className="w-full py-2 text-[11px] font-semibold text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer"
+          >
+            Trocar cliente / Sair da conta
+          </button>
+        </div>
+      )}
+
+      {/* STEP 6: CLOSED / FINISHED SCREEN */}
+      {step === "closed" && (
+        <div className="text-center py-12 px-4 animate-in fade-in duration-300">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-400 ring-2 ring-emerald-500/20 mb-5">
+            <CheckCircle2 className="h-9 w-9" />
+          </div>
+          <h2 className="text-lg font-extrabold text-white">Tudo certo!</h2>
+          <p className="text-xs text-zinc-300 mt-2 max-w-xs mx-auto leading-relaxed">
+            Seu agendamento foi salvo. Você já pode fechar esta janela ou deslizar para sair do aplicativo no celular.
+          </p>
+          <div className="mt-6 flex flex-col gap-2.5 max-w-xs mx-auto">
+            <button
+              type="button"
+              onClick={handleReset}
+              className="w-full rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 py-3 text-xs font-black transition-all active:scale-[0.98] cursor-pointer"
+            >
+              Fazer Novo Agendamento
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 hover:bg-zinc-900 text-zinc-400 hover:text-white py-3 text-xs font-bold transition-all cursor-pointer"
+            >
+              Trocar cliente / Sair
+            </button>
+          </div>
         </div>
       )}
     </div>

@@ -39,6 +39,11 @@ export const Route = createFileRoute("/login")({
       (tenantPrefix ? `https://belladonnastudiogo.netlify.app/clinics/${tenantPrefix}.png` : null) ||
       (logoUrl && /\.(png|jpe?g)(\?.*)?$/i.test(logoUrl.split("?")[0]) ? logoUrl : null);
 
+    const logoVersion = logoUrl.includes("?v=") ? logoUrl.split("?v=")[1].split("&")[0] : "";
+    const manifestHref = profile
+      ? `/manifest.webmanifest?t=${encodeURIComponent(profile.tenantId)}${logoVersion ? `&v=${encodeURIComponent(logoVersion)}` : ""}`
+      : "/manifest.json";
+
     return {
       meta: [
         { title },
@@ -62,7 +67,7 @@ export const Route = createFileRoute("/login")({
         { rel: "canonical", href: "https://belladonnastudiogo.netlify.app/login" },
         {
           rel: "manifest",
-          href: profile ? `/manifest.webmanifest?t=${encodeURIComponent(profile.tenantId)}` : "/manifest.json",
+          href: manifestHref,
         },
         ...(logoUrl ? [
           { rel: "preload", as: "image", href: mirrorUrl || logoUrl, fetchPriority: "high" },

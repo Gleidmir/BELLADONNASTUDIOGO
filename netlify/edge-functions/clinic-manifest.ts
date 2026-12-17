@@ -173,7 +173,7 @@ export default async (request: Request, context: Context) => {
     status: 200,
     headers: {
       "content-type": "application/manifest+json; charset=utf-8",
-      "cache-control": "public, max-age=3600, stale-while-revalidate=86400",
+      "cache-control": "no-cache, max-age=0, must-revalidate",
     },
   });
 };
