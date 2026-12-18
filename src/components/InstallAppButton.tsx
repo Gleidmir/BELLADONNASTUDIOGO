@@ -79,14 +79,18 @@ export function InstallAppButton({ clinicName }: { clinicName?: string }) {
               <ol className="mt-4 space-y-3 text-sm text-zinc-300">
                 <li className="flex gap-2.5">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-pink-500 text-zinc-950 text-xs font-black">1</span>
-                  <span>Toque no botão <Share className="inline h-4 w-4 -mt-0.5 text-pink-400" /> <strong>Compartilhar</strong> na barra do Safari.</span>
+                  <span>Toque no botão <Share className="inline h-4 w-4 -mt-0.5 text-pink-400" /> <strong>Compartilhar</strong> na tela do Safari.</span>
                 </li>
                 <li className="flex gap-2.5">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-pink-500 text-zinc-950 text-xs font-black">2</span>
-                  <span>Role a lista e toque em <strong>“Adicionar à Tela de Início”</strong>.</span>
+                  <span>Toque em <strong>“Ver mais”</strong>.</span>
                 </li>
                 <li className="flex gap-2.5">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-pink-500 text-zinc-950 text-xs font-black">3</span>
+                  <span>Toque em <strong>“Adicionar à Tela de Início”</strong>.</span>
+                </li>
+                <li className="flex gap-2.5">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-pink-500 text-zinc-950 text-xs font-black">4</span>
                   <span>Toque em <strong>Adicionar</strong>. Pronto: o ícone será a foto do salão.</span>
                 </li>
               </ol>
