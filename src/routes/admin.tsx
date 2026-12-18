@@ -232,6 +232,7 @@ function AdminDashboard() {
   const [shopSlug, setShopSlug] = useState("");
   const [shopLogoUrl, setShopLogoUrl] = useState("");
   const [savingProfile, setSavingProfile] = useState(false);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
 
   // Manual booking form state (Agenda)
   const [showManualAptForm, setShowManualAptForm] = useState(false);
@@ -311,7 +312,7 @@ function AdminDashboard() {
         setSession(user);
       }
       await loadAllData();
-      
+
       // Check subscription status
       const check = checkSubscriptionStatus();
       setSubCheck(check);
@@ -511,10 +512,10 @@ function AdminDashboard() {
     if (editingBarber) {
       const originalHours = editingBarber.workHours || DEFAULT_WORK_HOURS;
       const deselectedHours = originalHours.filter(h => !barberWorkHours.includes(h));
-      
+
       if (deselectedHours.length > 0) {
         const todayStr = new Date().toISOString().split("T")[0];
-        const conflictingApts = appointments.filter(apt => 
+        const conflictingApts = appointments.filter(apt =>
           apt.barberId === editingBarber.id &&
           apt.status !== "cancelled" &&
           apt.date >= todayStr &&
@@ -526,9 +527,9 @@ function AdminDashboard() {
             const formattedDate = new Date(apt.date + "T12:00:00").toLocaleDateString("pt-BR");
             return `- ${apt.clientName} no dia ${formattedDate} às ${apt.time}`;
           }).slice(0, 5).join("\n");
-          
+
           const confirmMsg = `Atenção! Você está desativando horários que já possuem agendamentos ativos:\n\n${aptDetails}${conflictingApts.length > 5 ? `\n...e mais ${conflictingApts.length - 5} agendamento(s)` : ""}\n\nDeseja salvar as alterações mesmo assim? Lembre-se de avisar os clientes ou gerenciar os agendamentos na aba Agenda.`;
-          
+
           if (!window.confirm(confirmMsg)) {
             return;
           }
@@ -699,11 +700,11 @@ function AdminDashboard() {
   const getClientReminderLink = (apt: Appointment) => {
     let rawPhone = apt.clientPhone;
     let cleanPhone = rawPhone.replace(/\D/g, "");
-    
+
     if (cleanPhone.length >= 10 && cleanPhone.length <= 11 && !cleanPhone.startsWith("55")) {
       cleanPhone = "55" + cleanPhone;
     }
-    
+
     const shopDisplayName = (shopName || "BellaDonna Studio GO").toUpperCase();
     const dateStr = new Date(apt.date + "T12:00:00").toLocaleDateString("pt-BR");
     const message = `Olá, ${apt.clientName}! Passando para lembrar do seu agendamento no *${shopDisplayName}*:\n\n` +
@@ -712,7 +713,7 @@ function AdminDashboard() {
       `⏰ *Horário:* ${apt.time}\n` +
       `💈 *Profissional:* ${apt.barberName}\n\n` +
       `Confirmado? Te esperamos lá!`;
-      
+
     return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
   };
 
@@ -853,10 +854,10 @@ function AdminDashboard() {
   if (subCheck?.status === "expired") {
     const planType = !subCheck?.plan || (subCheck.plan as string) === "gratuito" ? "gratuito" :
       subCheck.plan === "mensal" ? "mensal" :
-      subCheck.plan === "trimestral" ? "trimestral" :
-      subCheck.plan === "semestral" ? "semestral" :
-      subCheck.plan === "anual" ? "anual" :
-      subCheck.plan;
+        subCheck.plan === "trimestral" ? "trimestral" :
+          subCheck.plan === "semestral" ? "semestral" :
+            subCheck.plan === "anual" ? "anual" :
+              subCheck.plan;
 
     return (
       <div className="min-h-screen bg-zinc-950 text-white antialiased flex flex-col justify-between relative">
@@ -979,11 +980,10 @@ function AdminDashboard() {
 
       {/* Banner de Status de Assinatura */}
       {subCheck && (subCheck.status === "trial" || subCheck.status === "active") && (
-        <div className={`border-b py-2.5 px-4 text-center animate-in slide-in-from-top duration-300 ${
-          subCheck.status === "trial"
+        <div className={`border-b py-2.5 px-4 text-center animate-in slide-in-from-top duration-300 ${subCheck.status === "trial"
             ? "bg-gradient-to-r from-amber-500/20 via-amber-500/10 to-amber-500/20 border-amber-500/30"
             : "bg-gradient-to-r from-emerald-500/20 via-emerald-500/10 to-emerald-500/20 border-emerald-500/30"
-        }`}>
+          }`}>
           <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-center gap-2.5 text-xs">
             <span className={`font-semibold ${subCheck.status === "trial" ? "text-amber-300" : "text-emerald-300"}`}>
               {subCheck.status === "trial" ? (
@@ -1016,7 +1016,7 @@ function AdminDashboard() {
 
       {/* Main Container */}
       <div className="flex-1 mx-auto w-full max-w-7xl px-6 py-6 grid grid-cols-1 lg:grid-cols-5 gap-6">
-        
+
         {/* Navigation Sidebar */}
         <aside className="lg:col-span-1 space-y-2">
           {[
@@ -1033,20 +1033,18 @@ function AdminDashboard() {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`w-full flex items-center justify-between rounded-xl px-4 py-3 text-xs font-bold transition-all border ${
-                activeTab === tab.id
+              className={`w-full flex items-center justify-between rounded-xl px-4 py-3 text-xs font-bold transition-all border ${activeTab === tab.id
                   ? "bg-gold-gradient text-zinc-950 border-transparent shadow-lg glow-gold-sm font-black"
                   : "bg-zinc-900/40 text-zinc-400 border-pink-500/15 shadow-[0_0_10px_rgba(244,114,182,0.06)] hover:text-white hover:bg-zinc-800/60 hover:border-pink-500/30 hover:shadow-[0_0_12px_rgba(244,114,182,0.12)]"
-              }`}
+                }`}
             >
               <div className="flex items-center gap-2.5">
                 <tab.icon className="h-4 w-4" />
                 <span>{tab.label}</span>
               </div>
               {tab.badge && tab.badge > 0 ? (
-                <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
-                  activeTab === tab.id ? "bg-zinc-950 text-amber-500" : "bg-amber-500/20 text-amber-400"
-                }`}>
+                <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${activeTab === tab.id ? "bg-zinc-950 text-amber-500" : "bg-amber-500/20 text-amber-400"
+                  }`}>
                   {tab.badge}
                 </span>
               ) : null}
@@ -1056,11 +1054,11 @@ function AdminDashboard() {
 
         {/* Content Section */}
         <main className="lg:col-span-4 space-y-6">
-          
+
           {/* TAB 1: DASHBOARD */}
           {activeTab === "dashboard" && (
             <div className="space-y-6">
-              
+
               {/* Link de Agendamento Card */}
               <div className="bg-gradient-to-r from-amber-500/10 via-amber-500/5 to-zinc-900 border border-amber-500/20 rounded-2xl p-5 flex flex-col md:flex-row items-center justify-between gap-4">
                 <div className="space-y-1 text-left">
@@ -1125,7 +1123,7 @@ function AdminDashboard() {
               {/* Charts Grid */}
               {mounted && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 min-w-0 overflow-hidden">
-                  
+
                   {/* Revenue History Chart */}
                   <div className="glass-card rounded-2xl p-5 min-w-0 overflow-hidden hover:glow-emerald-sm transition-all duration-300">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-4">Evolução do Faturamento (Histórico 12 Meses)</h3>
@@ -1134,8 +1132,8 @@ function AdminDashboard() {
                         <AreaChart data={stats.monthlyHistory} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
                           <defs>
                             <linearGradient id="colorFaturamento" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.2}/>
-                              <stop offset="95%" stopColor="#f59e0b" stopOpacity={0}/>
+                              <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.2} />
+                              <stop offset="95%" stopColor="#f59e0b" stopOpacity={0} />
                             </linearGradient>
                           </defs>
                           <CartesianGrid strokeDasharray="3 3" stroke="#27272a" vertical={false} />
@@ -1337,9 +1335,8 @@ function AdminDashboard() {
                       <button
                         key={f.id}
                         onClick={() => setAgendaFilter(f.id)}
-                        className={`rounded px-2.5 py-1.5 text-[10px] font-black transition-all ${
-                          agendaFilter === f.id ? "bg-gold-gradient text-zinc-950 font-bold shadow-md glow-gold-sm" : "text-zinc-400 hover:text-white"
-                        }`}
+                        className={`rounded px-2.5 py-1.5 text-[10px] font-black transition-all ${agendaFilter === f.id ? "bg-gold-gradient text-zinc-950 font-bold shadow-md glow-gold-sm" : "text-zinc-400 hover:text-white"
+                          }`}
                       >
                         {f.label}
                       </button>
@@ -1462,11 +1459,10 @@ function AdminDashboard() {
                                 prev.includes(s.id) ? prev.filter((id) => id !== s.id) : [...prev, s.id]
                               );
                             }}
-                            className={`px-3 py-2 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${
-                              active
+                            className={`px-3 py-2 rounded-xl text-[11px] font-bold border transition-all cursor-pointer ${active
                                 ? "bg-pink-600 text-white border-pink-500 shadow"
                                 : "bg-zinc-950 text-zinc-300 border-zinc-800 hover:border-pink-500/40"
-                            }`}
+                              }`}
                           >
                             {s.name} ({formatPrice(s.price)} • {s.duration}min)
                           </button>
@@ -1545,12 +1541,12 @@ function AdminDashboard() {
                             });
                             const clientConflict = free && clientApts.length > 0
                               ? findClientConflict({
-                                  slotTime: h,
-                                  serviceDuration: newDuration,
-                                  date: manualDate,
-                                  clientAppointments: clientApts,
-                                  services,
-                                })
+                                slotTime: h,
+                                serviceDuration: newDuration,
+                                date: manualDate,
+                                clientAppointments: clientApts,
+                                services,
+                              })
                               : undefined;
                             const blocked = !free || Boolean(clientConflict);
                             return (
@@ -1725,7 +1721,7 @@ function AdminDashboard() {
                     <Users className="h-4 w-4" />
                     {editingClient ? "Editar Cliente" : "Cadastrar Novo Cliente"}
                   </h3>
-                  
+
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div>
                       <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">Nome do Cliente</label>
@@ -1897,7 +1893,7 @@ function AdminDashboard() {
                     <Layers className="h-4 w-4" />
                     {editingService ? "Editar Serviço" : "Cadastrar Novo Serviço"}
                   </h3>
-                  
+
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div>
                       <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">Nome do Serviço</label>
@@ -1963,9 +1959,8 @@ function AdminDashboard() {
                 {services.map((svc) => (
                   <div
                     key={svc.id}
-                    className={`glass-card rounded-2xl p-4 flex justify-between items-start transition-all duration-300 ${
-                      svc.isActive === false ? "opacity-50" : "hover:scale-[1.01] hover:glow-emerald-sm"
-                    }`}
+                    className={`glass-card rounded-2xl p-4 flex justify-between items-start transition-all duration-300 ${svc.isActive === false ? "opacity-50" : "hover:scale-[1.01] hover:glow-emerald-sm"
+                      }`}
                   >
                     <div>
                       <h4 className="text-xs font-black text-white">{svc.name}</h4>
@@ -1980,11 +1975,10 @@ function AdminDashboard() {
                       {/* Active toggle */}
                       <button
                         onClick={() => handleToggleServiceActive(svc)}
-                        className={`rounded px-2 py-1 text-[9px] font-black transition-all ${
-                          svc.isActive === false
+                        className={`rounded px-2 py-1 text-[9px] font-black transition-all ${svc.isActive === false
                             ? "bg-red-500/10 text-red-400 border border-red-500/20"
                             : "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                        }`}
+                          }`}
                         title={svc.isActive === false ? "Clique para ativar" : "Clique para desativar"}
                       >
                         {svc.isActive === false ? "Desativo" : "Ativo"}
@@ -2022,11 +2016,10 @@ function AdminDashboard() {
                   <div className="flex items-center gap-2">
                     <h2 className="text-sm font-bold text-zinc-100 uppercase tracking-wider">Gerenciador de Profissionais</h2>
                     <span
-                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-black border ${
-                        barbers.length >= MAX_PROFESSIONALS
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-black border ${barbers.length >= MAX_PROFESSIONALS
                           ? "bg-red-500/15 border-red-500/40 text-red-400"
                           : "bg-pink-500/15 border-pink-500/30 text-pink-300"
-                      }`}
+                        }`}
                     >
                       {barbers.length}/{MAX_PROFESSIONALS}
                     </span>
@@ -2074,7 +2067,7 @@ function AdminDashboard() {
                     <Scissors className="h-4 w-4" />
                     {editingBarber ? "Editar Profissional" : "Cadastrar Nova Profissional"}
                   </h3>
-                  
+
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">Nome da Profissional</label>
@@ -2210,11 +2203,10 @@ function AdminDashboard() {
                                   setBarberWorkDays([...barberWorkDays, day.value].sort());
                                 }
                               }}
-                              className={`px-3 py-2 text-xs font-bold rounded-xl border transition-all ${
-                                isChecked
+                              className={`px-3 py-2 text-xs font-bold rounded-xl border transition-all ${isChecked
                                   ? "bg-pink-600 text-white border-pink-600 shadow-md shadow-pink-600/10"
                                   : "bg-zinc-950 text-zinc-400 border-zinc-800 hover:text-white"
-                              }`}
+                                }`}
                             >
                               {day.label}
                             </button>
@@ -2275,11 +2267,10 @@ function AdminDashboard() {
                                 setBarberWorkHours([...barberWorkHours, hour].sort());
                               }
                             }}
-                            className={`px-2 py-1.5 text-center text-xs font-bold rounded-xl border transition-all ${
-                              isChecked
+                            className={`px-2 py-1.5 text-center text-xs font-bold rounded-xl border transition-all ${isChecked
                                 ? "bg-pink-600 text-white border-pink-600 shadow-md shadow-pink-600/10"
                                 : "bg-zinc-950 text-zinc-400 border-zinc-800 hover:text-white"
-                            }`}
+                              }`}
                           >
                             {hour}
                           </button>
@@ -2387,25 +2378,25 @@ function AdminDashboard() {
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
-                      {/* Edit */}
-                      <button
-                        onClick={() => handleEditBarberClick(barber)}
-                        className="p-2 rounded-lg bg-zinc-950 border border-yellow-500/30 text-yellow-500 hover:text-yellow-400 hover:border-yellow-500/50 transition-colors"
-                        title="Editar"
-                      >
-                        <Edit2 className="h-3.5 w-3.5" />
-                      </button>
+                        {/* Edit */}
+                        <button
+                          onClick={() => handleEditBarberClick(barber)}
+                          className="p-2 rounded-lg bg-zinc-950 border border-yellow-500/30 text-yellow-500 hover:text-yellow-400 hover:border-yellow-500/50 transition-colors"
+                          title="Editar"
+                        >
+                          <Edit2 className="h-3.5 w-3.5" />
+                        </button>
 
-                      {/* Delete */}
-                      <button
-                        onClick={() => handleDeleteBarberClick(barber.id)}
-                        className="p-2 rounded-xl bg-red-950/40 border border-red-500 text-red-400 hover:bg-red-650 hover:border-red-500 hover:text-white transition-all shadow-md shadow-red-500/5 hover:shadow-red-500/20 active:scale-90"
-                        title="Excluir"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                        {/* Delete */}
+                        <button
+                          onClick={() => handleDeleteBarberClick(barber.id)}
+                          className="p-2 rounded-xl bg-red-950/40 border border-red-500 text-red-400 hover:bg-red-650 hover:border-red-500 hover:text-white transition-all shadow-md shadow-red-500/5 hover:shadow-red-500/20 active:scale-90"
+                          title="Excluir"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
                   );
                 })}
               </div>
@@ -2467,76 +2458,119 @@ function AdminDashboard() {
                     </div>
 
                     <div>
-                      <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">Link Amigável do Salão (Opcional)</label>
-                      <div className="mt-1.5 flex items-center rounded-xl bg-zinc-950/90 ring-2 ring-pink-500/30 focus-within:ring-pink-400 overflow-hidden">
-                        <span className="pl-3.5 pr-1 text-[11px] font-mono text-zinc-500 shrink-0">/client?t=</span>
-                        <input
-                          type="text"
-                          value={shopSlug}
-                          onChange={(e) => setShopSlug(sanitizeSlug(e.target.value))}
-                          placeholder="ex: belladonna-studio"
-                          className="w-full bg-transparent pr-4 py-3 text-xs font-mono text-pink-300 placeholder:text-zinc-600 focus:outline-none"
-                        />
-                      </div>
+                      <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">
+                        Link Amigável (Opcional — Esconde seu E-mail)
+                      </label>
+                      <input
+                        type="text"
+                        value={shopSlug}
+                        onChange={(e) => setShopSlug(sanitizeSlug(e.target.value))}
+                        placeholder="ex: belladonna-studio"
+                        className="w-full rounded-xl bg-zinc-950/90 px-4 py-3 text-xs font-mono text-pink-300 placeholder:text-zinc-600 ring-2 ring-pink-500/30 focus:ring-pink-400 focus:outline-none transition-all mt-1.5"
+                      />
                       <p className="text-[10px] text-zinc-400 mt-1">
-                        Quando preenchido, substitui seu e-mail no link enviado aos clientes no WhatsApp (links antigos continuam funcionando).
+                        Use apenas letras minúsculas, números e hífens. Links antigos com e-mail continuam funcionando normalmente.
                       </p>
+                      {shopSlug.trim() && (
+                        <div className="mt-2 rounded-xl bg-pink-950/30 border border-pink-500/30 px-3 py-2 text-[11px] font-mono text-pink-300 break-all">
+                          Preview: {typeof window !== "undefined" ? window.location.origin : "https://belladonnastudiogo.netlify.app"}/client?t={shopSlug.trim()}
+                        </div>
+                      )}
                     </div>
 
-                    <div>
-                      <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">Foto / Logotipo do Salão</label>
-                      <div className="space-y-2 mt-1.5">
-                        <div className="flex items-center gap-2">
-                          <label className="flex-1 rounded-xl bg-zinc-950 border-2 border-dashed border-pink-500/30 px-4 py-3 text-center cursor-pointer hover:border-pink-500 hover:bg-zinc-900/50 transition-all">
-                            <input
-                              type="file"
-                              accept="image/*"
-                              className="sr-only"
-                              onChange={async (e) => {
-                                const file = e.target.files?.[0];
-                                e.target.value = "";
-                                if (!file) return;
-                                const toastId = toast.loading("Processando e enviando imagem...");
-                                try {
-                                  const optimizedBlob = await compressImageFile(file, 400, 0.8);
-                                  const tenantEmail = await resolveAdminTenantEmail();
-                                  const publicUrl = await uploadLogoToSupabase(optimizedBlob, tenantEmail);
-                                  if (publicUrl) {
-                                    setShopLogoUrl(publicUrl);
-                                    // Salva direto no banco ao enviar: o cliente já vê a foto
-                                    // nova sem depender de clicar em "Salvar" depois.
-                                    if (shopName.trim()) {
-                                      await updateBarberShopProfile({
-                                        tenantId: tenantEmail,
-                                        name: shopName,
-                                        slug: shopSlug.trim() || undefined,
-                                        logoUrl: publicUrl,
-                                      });
-                                    }
-                                    toast.success("Imagem enviada e salva com sucesso!", { id: toastId });
-                                  } else {
-                                    toast.error("Falha no upload. Tente novamente.", { id: toastId });
-                                  }
-                                } catch (err: any) {
-                                  console.error(err);
-                                  toast.error(err?.message || "Erro ao processar/enviar imagem.", { id: toastId });
-                                } finally {
-                                  toast.dismiss(toastId);
-                                }
-                              }}
-                            />
-                            <div className="flex flex-col items-center gap-1">
-                              <Upload className="h-5 w-5 text-pink-400" />
-                              <span className="text-xs font-bold text-pink-400">Clique ou arraste para enviar</span>
-                              <span className="text-[9px] text-zinc-500">Auto-redimensiona para 400px (WebP 80%)</span>
-                            </div>
-                          </label>
-                        </div>
-                        <p className="text-[10px] text-zinc-350 mt-1 leading-relaxed font-semibold">
-                          Ao enviar, a foto é salva automaticamente e usada no topo do app e na prévia do WhatsApp quando o link de agendamento for enviado!
+                    <div className="rounded-2xl bg-zinc-950/80 border border-zinc-800 p-4 flex flex-col items-center text-center gap-3">
+                      <div className="w-20 h-20 rounded-full overflow-hidden border-2 border-pink-500/60 bg-zinc-900 shrink-0 aspect-square flex items-center justify-center shadow-lg">
+                        {shopLogoUrl.trim() ? (
+                          <img
+                            src={shopLogoUrl}
+                            alt="Logo do Salão"
+                            className="w-full h-full object-cover"
+                            onError={() => setShopLogoUrl("")}
+                          />
+                        ) : (
+                          <BarberGoLogo className="w-20 h-20 scale-110" animate={false} />
+                        )}
+                      </div>
+                      <div>
+                        <p className="text-[11px] font-extrabold uppercase tracking-wider text-pink-400">
+                          Logotipo do Salão (Upload Leve)
                         </p>
+                        <p className="text-[10px] text-zinc-400 mt-1 max-w-xs leading-relaxed">
+                          Otimizada automaticamente no navegador para 400px WebP leve. Substitui a foto anterior sem acumular espaço e atualiza a prévia do WhatsApp.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center gap-2.5">
+                        <label className="inline-flex items-center gap-1.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white px-4 py-2 text-xs font-bold transition-all cursor-pointer active:scale-95 shadow">
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={uploadingLogo}
+                            className="sr-only"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = "";
+                              if (!file) return;
+                              const toastId = toast.loading("Processando e enviando imagem...");
+                              setUploadingLogo(true);
+                              try {
+                                const optimizedBlob = await compressImageFile(file, 400, 0.8);
+                                const tenantEmail = await resolveAdminTenantEmail();
+                                const publicUrl = await uploadLogoToSupabase(optimizedBlob, tenantEmail);
+                                if (publicUrl) {
+                                  setShopLogoUrl(publicUrl);
+                                  if (shopName.trim()) {
+                                    await updateBarberShopProfile({
+                                      tenantId: tenantEmail,
+                                      name: shopName,
+                                      slug: shopSlug.trim() || undefined,
+                                      logoUrl: publicUrl,
+                                    });
+                                  }
+                                  toast.success("Logo atualizada e salva!", { id: toastId });
+                                } else {
+                                  toast.error("Falha no upload. Tente novamente.", { id: toastId });
+                                }
+                              } catch (err: any) {
+                                console.error(err);
+                                toast.error(err?.message || "Erro ao processar/enviar imagem.", { id: toastId });
+                              } finally {
+                                setUploadingLogo(false);
+                                toast.dismiss(toastId);
+                              }
+                            }}
+                          />
+                          <Upload className="h-3.5 w-3.5 shrink-0" />
+                          <span>{uploadingLogo ? "Enviando..." : shopLogoUrl.trim() ? "Trocar Logo" : "Enviar Logo"}</span>
+                        </label>
+                        {shopLogoUrl.trim() && (
+                          <button
+                            type="button"
+                            disabled={uploadingLogo}
+                            onClick={async () => {
+                              setShopLogoUrl("");
+                              try {
+                                const tenantEmail = await resolveAdminTenantEmail();
+                                if (shopName.trim()) {
+                                  await updateBarberShopProfile({
+                                    tenantId: tenantEmail,
+                                    name: shopName,
+                                    slug: shopSlug.trim() || undefined,
+                                    logoUrl: undefined,
+                                  });
+                                }
+                                toast.success("Logo removida! Usando logo padrão do aplicativo.");
+                              } catch (err) {
+                                console.error(err);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-red-500/50 text-zinc-200 hover:text-red-400 px-4 py-2 text-xs font-bold transition-all cursor-pointer active:scale-95"
+                          >
+                            <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                            <span>Remover</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
 
                     <button
                       type="submit"
@@ -2558,21 +2592,18 @@ function AdminDashboard() {
                 {/* Live Preview Column */}
                 <div className="glass-card rounded-3xl p-6 flex flex-col items-center justify-center text-center space-y-4 glow-emerald-sm">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">Visualização do Cliente</span>
-                  
+
                   {/* Phone Mockup Header Section */}
                   <div className="w-full max-w-[240px] glass-card rounded-2xl p-5 shadow-xl glow-emerald-sm">
                     <div className="flex flex-col items-center space-y-3">
                       {/* Circle styled logo container */}
-                      <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-amber-500 flex items-center justify-center bg-zinc-900/50 shadow-inner shrink-0">
+                      <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-amber-500 flex items-center justify-center bg-zinc-900/50 shadow-inner shrink-0 aspect-square">
                         {shopLogoUrl.trim() ? (
                           <img
                             src={shopLogoUrl}
                             alt="Logo Salão"
                             className="w-full h-full object-cover"
-                            onError={(e) => {
-                              // Fallback inside image on load error
-                              (e.target as any).src = "https://images.unsplash.com/photo-1503951914875-452162b0f3f1?w=100&h=100&fit=crop";
-                            }}
+                            onError={() => setShopLogoUrl("")}
                           />
                         ) : (
                           <BarberGoLogo className="w-16 h-16 scale-110" animate={false} />
@@ -2677,11 +2708,10 @@ function SubscriptionSection({
             <button
               key={p.id}
               onClick={() => setSelectedPlan(p.id)}
-              className={`relative flex flex-col justify-between p-5 rounded-2xl border text-left transition-all hover:scale-[1.02] active:scale-[0.98] ${
-                isSelected
+              className={`relative flex flex-col justify-between p-5 rounded-2xl border text-left transition-all hover:scale-[1.02] active:scale-[0.98] ${isSelected
                   ? "bg-amber-500/10 border-amber-500 ring-2 ring-amber-500/30"
                   : "bg-zinc-900/40 border-zinc-900 hover:border-zinc-800"
-              }`}
+                }`}
             >
               {p.popular && (
                 <span className="absolute -top-2.5 left-4 rounded-full bg-amber-500 text-zinc-950 font-black text-[9px] px-2 py-0.5 uppercase tracking-wide">
