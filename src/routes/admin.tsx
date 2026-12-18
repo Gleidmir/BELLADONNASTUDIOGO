@@ -121,7 +121,7 @@ const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
  * Redimensiona e comprime imagem no navegador para WebP leve (~10-40KB) antes de
  * enviar ao Supabase Storage, economizando armazenamento e banda do cliente.
  */
-async function compressImageFile(file: File, maxSize = 400, quality = 0.8): Promise<Blob> {
+async function compressImageFile(file: File, maxSize = 400, quality = 0.8, square = false): Promise<Blob> {
   if (!file.type.startsWith("image/")) {
     throw new Error("Por favor, selecione uma imagem válida.");
   }
@@ -134,21 +134,32 @@ async function compressImageFile(file: File, maxSize = 400, quality = 0.8): Prom
       const img = new Image();
       img.onload = () => {
         const canvas = document.createElement("canvas");
-        let { width, height } = img;
-        if (width > height) {
-          if (width > maxSize) {
-            height = Math.round((height * maxSize) / width);
-            width = maxSize;
-          }
-        } else if (height > maxSize) {
-          width = Math.round((width * maxSize) / height);
-          height = maxSize;
-        }
-        canvas.width = width;
-        canvas.height = height;
         const ctx = canvas.getContext("2d");
         if (!ctx) return reject(new Error("Canvas context failed"));
-        ctx.drawImage(img, 0, 0, width, height);
+
+        if (square) {
+          const size = Math.min(img.width, img.height);
+          const sx = Math.round((img.width - size) / 2);
+          const sy = Math.round((img.height - size) / 2);
+          canvas.width = maxSize;
+          canvas.height = maxSize;
+          ctx.drawImage(img, sx, sy, size, size, 0, 0, maxSize, maxSize);
+        } else {
+          let { width, height } = img;
+          if (width > height) {
+            if (width > maxSize) {
+              height = Math.round((height * maxSize) / width);
+              width = maxSize;
+            }
+          } else if (height > maxSize) {
+            width = Math.round((width * maxSize) / height);
+            height = maxSize;
+          }
+          canvas.width = width;
+          canvas.height = height;
+          ctx.drawImage(img, 0, 0, width, height);
+        }
+
         canvas.toBlob(
           (blob) => (blob ? resolve(blob) : reject(new Error("Compression failed"))),
           "image/webp",
@@ -161,6 +172,15 @@ async function compressImageFile(file: File, maxSize = 400, quality = 0.8): Prom
   } finally {
     URL.revokeObjectURL(objectUrl);
   }
+}
+
+function formatShortPhone(phone?: string): string {
+  if (!phone) return "";
+  const digits = phone.replace(/\D/g, "");
+  if (digits.startsWith("55") && (digits.length === 12 || digits.length === 13)) {
+    return digits.slice(2);
+  }
+  return digits || phone;
 }
 
 export const Route = createFileRoute("/admin")({
@@ -1997,31 +2017,50 @@ function AdminDashboard() {
           {/* TAB 5: GERENCIAR BARBEIROS */}
           {activeTab === "barbeiros" && (
             <div className="space-y-4">
-              <div className="flex justify-between items-center glass-card rounded-2xl p-4">
+              <div className="flex flex-wrap justify-between items-center gap-3 glass-card rounded-2xl p-4">
                 <div>
-                  <h2 className="text-sm font-bold text-zinc-100 uppercase tracking-wider">Gerenciador de Profissionais</h2>
-                  <p className="text-[11px] text-zinc-300 mt-0.5">Adicione, edite ou remova profissionais do seu salão de beleza.</p>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm font-bold text-zinc-100 uppercase tracking-wider">Gerenciador de Profissionais</h2>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-black border ${
+                        barbers.length >= MAX_PROFESSIONALS
+                          ? "bg-red-500/15 border-red-500/40 text-red-400"
+                          : "bg-pink-500/15 border-pink-500/30 text-pink-300"
+                      }`}
+                    >
+                      {barbers.length}/{MAX_PROFESSIONALS}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-300 mt-0.5">
+                    Adicione, edite ou remova até {MAX_PROFESSIONALS} profissionais do seu salão de beleza.
+                  </p>
                 </div>
                 {!showBarberForm && (
-                  <button
-                    onClick={() => {
-                      setEditingBarber(null);
-                      setDraftBarberId(`b_${Date.now()}`);
-                      setBarberName("");
-                      setBarberAvatar("");
-                      setBarberPhone("");
-                      setBarberCommissionRate("100");
-                      setBarberWorkDays([1, 2, 3, 4, 5, 6]);
-                      setBarberStartTime("06:00");
-                      setBarberEndTime("22:00");
-                      setBarberWorkHours(DEFAULT_WORK_HOURS);
-                      setBarberBlockedDates("");
-                      setShowBarberForm(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white px-4 py-2.5 text-xs font-bold transition-all shadow shadow-pink-500/10"
-                  >
-                    <Plus className="h-4 w-4" /> Nova Profissional
-                  </button>
+                  barbers.length >= MAX_PROFESSIONALS ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 border border-red-500/30 text-red-400 px-3.5 py-2 text-[11px] font-bold">
+                      <Lock className="h-3.5 w-3.5" /> Limite {MAX_PROFESSIONALS}/{MAX_PROFESSIONALS} atingido
+                    </span>
+                  ) : (
+                    <button
+                      onClick={() => {
+                        setEditingBarber(null);
+                        setDraftBarberId(`b_${Date.now()}`);
+                        setBarberName("");
+                        setBarberAvatar("");
+                        setBarberPhone("");
+                        setBarberCommissionRate("100");
+                        setBarberWorkDays([1, 2, 3, 4, 5, 6]);
+                        setBarberStartTime("06:00");
+                        setBarberEndTime("22:00");
+                        setBarberWorkHours(DEFAULT_WORK_HOURS);
+                        setBarberBlockedDates("");
+                        setShowBarberForm(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white px-4 py-2.5 text-xs font-bold transition-all shadow shadow-pink-500/10 cursor-pointer"
+                    >
+                      <Plus className="h-4 w-4" /> Nova Profissional
+                    </button>
+                  )
                 )}
               </div>
 
@@ -2081,70 +2120,72 @@ function AdminDashboard() {
                       </p>
                     </div>
 
-                    <div>
-                      <label className="text-[10px] font-bold uppercase tracking-wider text-pink-400">Foto da Profissional (Opcional)</label>
-                      <div className="mt-1.5 flex items-center gap-3">
-                        <div className="w-12 h-12 rounded-full overflow-hidden border-2 border-pink-500/40 bg-zinc-950 shrink-0 flex items-center justify-center">
+                    <div className="md:col-span-2">
+                      <div className="rounded-2xl bg-zinc-950/80 border border-zinc-800 p-4 flex flex-col items-center text-center gap-3">
+                        <div className="w-20 h-20 rounded-full overflow-hidden border-2 border-pink-500/60 bg-zinc-900 shrink-0 aspect-square flex items-center justify-center shadow-lg">
                           {barberAvatar ? (
                             <img src={barberAvatar} alt="Prévia" className="w-full h-full object-cover" />
                           ) : (
-                            <Users className="h-5 w-5 text-zinc-600" />
+                            <Users className="h-8 w-8 text-zinc-600" />
                           )}
                         </div>
-                        <label className="flex-1 rounded-xl bg-zinc-950 border-2 border-dashed border-pink-500/30 px-3 py-2.5 text-center cursor-pointer hover:border-pink-500 hover:bg-zinc-900/50 transition-all">
-                          <input
-                            type="file"
-                            accept="image/*"
-                            disabled={uploadingAvatar}
-                            className="sr-only"
-                            onChange={async (e) => {
-                              const file = e.target.files?.[0];
-                              e.target.value = "";
-                              if (!file) return;
-                              const toastId = toast.loading("Comprimindo e enviando foto...");
-                              setUploadingAvatar(true);
-                              try {
-                                const optimizedBlob = await compressImageFile(file, 300, 0.78);
-                                const tenantEmail = await resolveAdminTenantEmail();
-                                const targetBarberId = editingBarber?.id || draftBarberId || `b_${Date.now()}`;
-                                if (!editingBarber && !draftBarberId) setDraftBarberId(targetBarberId);
-                                const publicUrl = await uploadBarberAvatarToSupabase(optimizedBlob, tenantEmail, targetBarberId);
-                                if (publicUrl) {
-                                  setBarberAvatar(publicUrl);
-                                  if (editingBarber) {
-                                    await updateBarber({ ...editingBarber, avatar: publicUrl });
-                                    setEditingBarber({ ...editingBarber, avatar: publicUrl });
+                        <div>
+                          <p className="text-xs font-extrabold text-white">Foto da Profissional (Upload Direto)</p>
+                          <p className="text-[10px] text-zinc-400 mt-0.5 max-w-xs">
+                            A imagem é redimensionada e comprimida automaticamente para 300px WebP leve (~15 KB).
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-center gap-2.5">
+                          <label className="inline-flex items-center gap-1.5 rounded-xl bg-pink-600 hover:bg-pink-500 text-white px-4 py-2 text-xs font-bold transition-all cursor-pointer active:scale-95 shadow">
+                            <input
+                              type="file"
+                              accept="image/*"
+                              disabled={uploadingAvatar}
+                              className="sr-only"
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = "";
+                                if (!file) return;
+                                const toastId = toast.loading("Comprimindo e enviando foto...");
+                                setUploadingAvatar(true);
+                                try {
+                                  const optimizedBlob = await compressImageFile(file, 300, 0.78, true);
+                                  const tenantEmail = await resolveAdminTenantEmail();
+                                  const targetBarberId = editingBarber?.id || draftBarberId || `b_${Date.now()}`;
+                                  if (!editingBarber && !draftBarberId) setDraftBarberId(targetBarberId);
+                                  const publicUrl = await uploadBarberAvatarToSupabase(optimizedBlob, tenantEmail, targetBarberId);
+                                  if (publicUrl) {
+                                    setBarberAvatar(publicUrl);
+                                    if (editingBarber) {
+                                      await updateBarber({ ...editingBarber, avatar: publicUrl });
+                                      setEditingBarber({ ...editingBarber, avatar: publicUrl });
+                                    }
+                                    toast.success("Foto enviada!", { id: toastId });
+                                  } else {
+                                    toast.error("Falha no upload. Tente novamente.", { id: toastId });
                                   }
-                                  toast.success("Foto enviada!", { id: toastId });
-                                } else {
-                                  toast.error("Falha no upload. Tente novamente.", { id: toastId });
+                                } catch (err: any) {
+                                  toast.error(err?.message || "Erro ao processar/enviar foto.", { id: toastId });
+                                } finally {
+                                  setUploadingAvatar(false);
+                                  toast.dismiss(toastId);
                                 }
-                              } catch (err: any) {
-                                toast.error(err?.message || "Erro ao processar/enviar foto.", { id: toastId });
-                              } finally {
-                                setUploadingAvatar(false);
-                                toast.dismiss(toastId);
-                              }
-                            }}
-                          />
-                          <div className="flex items-center justify-center gap-1.5">
-                            <Upload className="h-4 w-4 text-pink-400 shrink-0" />
-                            <span className="text-xs font-bold text-pink-400">
-                              {uploadingAvatar ? "Enviando..." : barberAvatar ? "Trocar foto" : "Enviar foto"}
-                            </span>
-                          </div>
-                          <span className="text-[9px] text-zinc-500 block mt-0.5">Auto-comprime (300px WebP ~15KB)</span>
-                        </label>
-                        {barberAvatar && (
-                          <button
-                            type="button"
-                            onClick={() => setBarberAvatar("")}
-                            className="p-2 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-red-400 hover:border-red-500/40 transition-colors cursor-pointer"
-                            title="Remover foto (usar padrão)"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        )}
+                              }}
+                            />
+                            <Upload className="h-3.5 w-3.5 shrink-0" />
+                            <span>{uploadingAvatar ? "Enviando..." : barberAvatar ? "Trocar Foto" : "Enviar Foto"}</span>
+                          </label>
+                          {barberAvatar && (
+                            <button
+                              type="button"
+                              onClick={() => setBarberAvatar("")}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-zinc-900 border border-zinc-700 hover:border-red-500/50 text-zinc-200 hover:text-red-400 px-4 py-2 text-xs font-bold transition-all cursor-pointer active:scale-95"
+                            >
+                              <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                              <span>Excluir Foto</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -2292,56 +2333,60 @@ function AdminDashboard() {
 
               {/* Barbers List */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {barbers.map((barber) => (
-                  <div
-                    key={barber.id}
-                    className="glass-card hover:scale-[1.01] hover:glow-emerald-sm rounded-2xl p-4 flex justify-between items-center transition-all duration-300"
-                  >
-                    <div className="flex items-center gap-3">
-                      <img
-                        src={barber.avatar}
-                        alt={barber.name}
-                        className="w-12 h-12 rounded-full object-cover border-2 border-zinc-800 shadow"
-                      />
-                      <div>
-                        <h4 className="text-xs font-black text-white uppercase tracking-wider">{barber.name}</h4>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                          <span className="text-[10px] text-zinc-500 font-bold">Profissional</span>
-                          <span className="text-[10px] font-extrabold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded-md">
-                            Comissão: {normalizeCommissionRate(barber.commissionRate)}%
-                          </span>
-                          {barber.phone && (
-                            <>
-                              <span className="text-[10px] text-zinc-600">•</span>
-                              <span className="text-[10px] text-zinc-400 font-mono font-bold">
-                                {barber.phone.length === 13 ? `+${barber.phone.substring(0, 2)} (${barber.phone.substring(2, 4)}) ${barber.phone.substring(4, 9)}-${barber.phone.substring(9)}` : barber.phone}
-                              </span>
-                            </>
-                          )}
-                        </div>
-                        
-                        {/* Exibição da Escala/Horários */}
-                        <div className="text-[10px] text-zinc-500 mt-1.5 space-y-0.5 font-medium">
-                          <p>
-                            🕒 Turno: <span className="text-amber-500 font-semibold">{barber.startTime || "06:00"} - {barber.endTime || "22:00"}</span>
-                          </p>
-                          <p>
-                            📅 Dias: <span className="text-zinc-300 font-semibold">
-                              {barber.workDays && barber.workDays.length > 0
-                                ? barber.workDays.map((d) => weekdaysList.find((w) => w.value === d)?.label).join(", ")
-                                : "Nenhum dia cadastrado"}
+                {barbers.map((barber) => {
+                  const shortPhone = formatShortPhone(barber.phone);
+                  return (
+                    <div
+                      key={barber.id}
+                      className="glass-card hover:scale-[1.01] hover:glow-emerald-sm rounded-2xl p-4 flex justify-between items-center gap-3 transition-all duration-300"
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <img
+                          src={barber.avatar}
+                          alt={barber.name}
+                          className="w-12 h-12 shrink-0 aspect-square rounded-full object-cover border-2 border-zinc-800 shadow"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <h4 className="text-xs font-black text-white uppercase tracking-wider truncate">{barber.name}</h4>
+                          <div className="mt-1">
+                            <span className="inline-block text-[10px] font-extrabold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-md">
+                              Comissão: {normalizeCommissionRate(barber.commissionRate)}%
                             </span>
-                          </p>
-                          {barber.blockedDates && barber.blockedDates.length > 0 && (
-                            <p>
-                              🚫 Folgas: <span className="text-red-400 font-semibold">{barber.blockedDates.join(", ")}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5 mt-1 whitespace-nowrap overflow-hidden">
+                            <span className="text-[10px] text-zinc-400 font-bold shrink-0">Profissional</span>
+                            {shortPhone && (
+                              <>
+                                <span className="text-[10px] text-zinc-600 shrink-0">•</span>
+                                <span className="text-[10px] text-zinc-300 font-mono font-bold truncate">
+                                  {shortPhone}
+                                </span>
+                              </>
+                            )}
+                          </div>
+
+                          {/* Exibição da Escala/Horários */}
+                          <div className="text-[10px] text-zinc-500 mt-1 space-y-0.5 font-medium">
+                            <p className="truncate">
+                              🕒 Turno: <span className="text-amber-500 font-semibold">{barber.startTime || "06:00"} - {barber.endTime || "22:00"}</span>
                             </p>
-                          )}
+                            <p className="truncate">
+                              📅 Dias: <span className="text-zinc-300 font-semibold">
+                                {barber.workDays && barber.workDays.length > 0
+                                  ? barber.workDays.map((d) => weekdaysList.find((w) => w.value === d)?.label).join(", ")
+                                  : "Nenhum dia cadastrado"}
+                              </span>
+                            </p>
+                            {barber.blockedDates && barber.blockedDates.length > 0 && (
+                              <p className="truncate">
+                                🚫 Folgas: <span className="text-red-400 font-semibold">{barber.blockedDates.join(", ")}</span>
+                              </p>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 shrink-0">
                       {/* Edit */}
                       <button
                         onClick={() => handleEditBarberClick(barber)}
@@ -2361,7 +2406,8 @@ function AdminDashboard() {
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

@@ -910,7 +910,7 @@ function BookingFlow({ clientPhone, clientName, shopProfile, onSessionUpdate, on
                 <img
                   src={barber.avatar}
                   alt={barber.name}
-                  className="w-14 h-14 rounded-full object-cover mb-2 border-2 border-zinc-800 shadow"
+                  className="w-14 h-14 shrink-0 aspect-square rounded-full object-cover mb-2 border-2 border-zinc-800 shadow"
                 />
                 <span className={`text-xs font-black tracking-wider uppercase ${
                   selectedBarber?.id === barber.id ? "text-zinc-950" : "text-pink-400"
